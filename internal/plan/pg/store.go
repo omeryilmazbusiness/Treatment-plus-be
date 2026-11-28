@@ -33,7 +33,7 @@ func (s *Store) ListPatients(ctx context.Context, wsID id.ID) ([]domain.Patient,
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT id, workspace_id, name, contact_encrypted, created_at, updated_at
-			FROM patients
+			FROM tp_patients
 			WHERE workspace_id = $1
 			ORDER BY name ASC
 		`, toUUID(wsID))
@@ -66,7 +66,7 @@ func (s *Store) GetPatient(ctx context.Context, wsID id.ID, patientID id.ID) (do
 		var pID, wsUUID pgtype.UUID
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, name, contact_encrypted, created_at, updated_at
-			FROM patients
+			FROM tp_patients
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(patientID))
 		if err := row.Scan(&pID, &wsUUID, &out.Name, &out.Contact, &out.CreatedAt, &out.UpdatedAt); err != nil {
@@ -88,7 +88,7 @@ func (s *Store) SavePatient(ctx context.Context, p domain.Patient, encryptedCont
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO patients (id, workspace_id, name, contact_encrypted)
+			INSERT INTO tp_patients (id, workspace_id, name, contact_encrypted)
 			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -119,8 +119,8 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			       p.totals_subtotal, p.totals_discount, p.totals_grand,
 			       p.snapshot_json, p.created_at, p.updated_at,
 			       pat.name, pat.contact_encrypted
-			FROM plans p
-			LEFT JOIN patients pat ON pat.id = p.patient_id
+			FROM tp_plans p
+			LEFT JOIN tp_patients pat ON pat.id = p.patient_id
 			WHERE p.workspace_id = $1
 			ORDER BY p.created_at DESC
 		`, toUUID(wsID))
@@ -189,7 +189,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 		if len(out) > 0 {
 			vRows, err := tx.Query(ctx, `
 				SELECT id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth, created_at, updated_at
-				FROM plan_visits
+				FROM tp_plan_visits
 				WHERE workspace_id = $1
 				ORDER BY order_num ASC
 			`, toUUID(wsID))
@@ -216,7 +216,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			iRows, err := tx.Query(ctx, `
 				SELECT id, plan_id, visit_id, workspace_id, treatment_id, treatment_name,
 				       tooth_number, teeth, description, quantity, unit_price, is_package, order_num, animation_code, created_at, updated_at
-				FROM plan_items
+				FROM tp_plan_items
 				WHERE workspace_id = $1
 				ORDER BY order_num ASC
 			`, toUUID(wsID))
@@ -278,7 +278,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 			       welcome_letter, video_url, before_after_case_ids,
 			       totals_subtotal, totals_discount, totals_grand,
 			       snapshot_json, created_at, updated_at
-			FROM plans
+			FROM tp_plans
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(planID))
 
@@ -320,7 +320,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 		// Visits
 		vRows, err := tx.Query(ctx, `
 			SELECT id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth, created_at, updated_at
-			FROM plan_visits
+			FROM tp_plan_visits
 			WHERE workspace_id = $1 AND plan_id = $2
 			ORDER BY order_num ASC
 		`, toUUID(wsID), toUUID(planID))
@@ -348,7 +348,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 		iRows, err := tx.Query(ctx, `
 			SELECT id, plan_id, visit_id, workspace_id, treatment_id, treatment_name,
 			       tooth_number, teeth, description, quantity, unit_price, is_package, order_num, animation_code, created_at, updated_at
-			FROM plan_items
+			FROM tp_plan_items
 			WHERE workspace_id = $1 AND plan_id = $2
 			ORDER BY order_num ASC
 		`, toUUID(wsID), toUUID(planID))
@@ -388,7 +388,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 		// Discounts
 		dRows, err := tx.Query(ctx, `
 			SELECT id, plan_id, workspace_id, label, amount, order_num, created_at, updated_at
-			FROM plan_discounts
+			FROM tp_plan_discounts
 			WHERE workspace_id = $1 AND plan_id = $2
 			ORDER BY order_num ASC
 		`, toUUID(wsID), toUUID(planID))
@@ -425,7 +425,7 @@ func (s *Store) CreatePlan(ctx context.Context, p domain.Plan) error {
 			baCaseIDs = []string{}
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO plans (
+			INSERT INTO tp_plans (
 				id, workspace_id, patient_id, title, kind, status, currency,
 				palette, locale, diagnoses, situation_json,
 				welcome_letter, video_url, before_after_case_ids,
@@ -472,7 +472,7 @@ func (s *Store) UpdatePlanHeader(ctx context.Context, p domain.Plan) error {
 			baCaseIDs = []string{}
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET title = $3, diagnoses = $4, situation_json = $5, palette = $6, locale = $7, currency = $8,
 			    totals_subtotal = $9, totals_discount = $10, totals_grand = $11,
 			    welcome_letter = $12, video_url = $13, before_after_case_ids = $14,
@@ -499,7 +499,7 @@ func (s *Store) ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, vis
 
 		// Verify plan exists in workspace and is draft, updating timestamp
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
 		`, toUUID(wsID), toUUID(planID))
@@ -512,7 +512,7 @@ func (s *Store) ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, vis
 
 		// Delete existing
 		_, err = tx.Exec(ctx, `
-			DELETE FROM plan_visits WHERE workspace_id = $1 AND plan_id = $2
+			DELETE FROM tp_plan_visits WHERE workspace_id = $1 AND plan_id = $2
 		`, toUUID(wsID), toUUID(planID))
 		if err != nil {
 			return err
@@ -524,7 +524,7 @@ func (s *Store) ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, vis
 				teeth = []string{}
 			}
 			_, err := tx.Exec(ctx, `
-				INSERT INTO plan_visits (id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth)
+				INSERT INTO tp_plan_visits (id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			`, toUUID(v.ID), toUUID(planID), toUUID(wsID), v.OrderNum, v.Title, v.PhaseLabel, v.HealingNote, teeth)
 			if err != nil {
@@ -543,7 +543,7 @@ func (s *Store) ReplaceItems(ctx context.Context, wsID id.ID, planID id.ID, item
 
 		// Verify plan exists and is draft, updating totals
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET totals_subtotal = $3, totals_discount = $4, totals_grand = $5, updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
 		`, toUUID(wsID), toUUID(planID), totals.Subtotal, totals.Discount, totals.Grand)
@@ -556,7 +556,7 @@ func (s *Store) ReplaceItems(ctx context.Context, wsID id.ID, planID id.ID, item
 
 		// Delete existing
 		_, err = tx.Exec(ctx, `
-			DELETE FROM plan_items WHERE workspace_id = $1 AND plan_id = $2
+			DELETE FROM tp_plan_items WHERE workspace_id = $1 AND plan_id = $2
 		`, toUUID(wsID), toUUID(planID))
 		if err != nil {
 			return err
@@ -577,7 +577,7 @@ func (s *Store) ReplaceItems(ctx context.Context, wsID id.ID, planID id.ID, item
 				teeth = []string{}
 			}
 			_, err := tx.Exec(ctx, `
-				INSERT INTO plan_items (
+				INSERT INTO tp_plan_items (
 					id, plan_id, visit_id, workspace_id, treatment_id, treatment_name,
 					tooth_number, teeth, description, quantity, unit_price, is_package, order_num, animation_code
 				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -602,7 +602,7 @@ func (s *Store) ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, 
 
 		// Verify plan exists and is draft, updating totals
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET totals_subtotal = $3, totals_discount = $4, totals_grand = $5, updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
 		`, toUUID(wsID), toUUID(planID), totals.Subtotal, totals.Discount, totals.Grand)
@@ -615,7 +615,7 @@ func (s *Store) ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, 
 
 		// Delete existing
 		_, err = tx.Exec(ctx, `
-			DELETE FROM plan_discounts WHERE workspace_id = $1 AND plan_id = $2
+			DELETE FROM tp_plan_discounts WHERE workspace_id = $1 AND plan_id = $2
 		`, toUUID(wsID), toUUID(planID))
 		if err != nil {
 			return err
@@ -623,7 +623,7 @@ func (s *Store) ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, 
 
 		for _, d := range discounts {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO plan_discounts (id, plan_id, workspace_id, label, amount, order_num)
+				INSERT INTO tp_plan_discounts (id, plan_id, workspace_id, label, amount, order_num)
 				VALUES ($1, $2, $3, $4, $5, $6)
 			`, toUUID(d.ID), toUUID(planID), toUUID(wsID), d.Label, d.Amount, d.OrderNum)
 			if err != nil {
@@ -641,7 +641,7 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET status = 'ready', snapshot_json = $3, updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
 		`, toUUID(wsID), toUUID(planID), snapshotJSON)
@@ -651,7 +651,7 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 		if tag.RowsAffected() == 0 {
 			var currentStatus string
 			err := tx.QueryRow(ctx, `
-				SELECT status FROM plans WHERE workspace_id = $1 AND id = $2
+				SELECT status FROM tp_plans WHERE workspace_id = $1 AND id = $2
 			`, toUUID(wsID), toUUID(planID)).Scan(&currentStatus)
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
@@ -672,7 +672,7 @@ func (s *Store) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) error
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET status = 'draft', updated_at = now()
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(planID))

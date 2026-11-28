@@ -21,7 +21,7 @@ SELECT * FROM identity_get_clinic_by_id(sqlc.arg('id'));
 
 -- name: IdentityGetClinicByID :one
 SELECT id, name, owner_user_id, kind, created_at, updated_at
-FROM clinics
+FROM tp_clinics
 WHERE id = sqlc.arg('id');
 
 -- name: IdentitySaveSession :one
@@ -45,7 +45,7 @@ SELECT identity_mark_session_reused(sqlc.arg('id'), sqlc.arg('reused_at'));
 SELECT identity_revoke_family(sqlc.arg('family_id'), sqlc.arg('revoked_at'));
 
 -- name: IdentityCountVisibleClinics :one
-SELECT count(*)::bigint AS n FROM clinics;
+SELECT count(*)::bigint AS n FROM tp_clinics;
 
 -- name: IdentityVisibleClinicID :one
-SELECT id FROM clinics WHERE id = sqlc.arg('id');
+SELECT id FROM tp_clinics WHERE id = sqlc.arg('id');

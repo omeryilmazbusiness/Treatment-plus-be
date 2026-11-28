@@ -30,7 +30,7 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO share_links (
+			INSERT INTO tp_share_links (
 				id, workspace_id, plan_id, token_hash, token_prefix, expires_at, created_at, updated_at
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		`,
@@ -52,7 +52,7 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 
 		// Also update plan status to 'sent' if it was 'ready'
 		_, _ = tx.Exec(ctx, `
-			UPDATE plans
+			UPDATE tp_plans
 			SET status = 'sent', updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'ready'
 		`, toUUID(link.ClinicID), toUUID(link.PlanID))
@@ -81,7 +81,7 @@ func (s *Store) GetLink(ctx context.Context, clinicID, linkID id.ID) (domain.Lin
 			       expires_at, revoked_at, views_count, last_viewed_at,
 			       accepted_at, accepted_signature, accepted_ip,
 			       created_at, updated_at
-			FROM share_links
+			FROM tp_share_links
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(clinicID), toUUID(linkID))
 
@@ -130,7 +130,7 @@ func (s *Store) ListLinks(ctx context.Context, clinicID, planID id.ID) ([]domain
 			       expires_at, revoked_at, views_count, last_viewed_at,
 			       accepted_at, accepted_signature, accepted_ip,
 			       created_at, updated_at
-			FROM share_links
+			FROM tp_share_links
 			WHERE workspace_id = $1 AND plan_id = $2
 			ORDER BY created_at DESC
 		`, toUUID(clinicID), toUUID(planID))
@@ -185,7 +185,7 @@ func (s *Store) RevokeLink(ctx context.Context, clinicID, linkID id.ID) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE share_links
+			UPDATE tp_share_links
 			SET revoked_at = now(), updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND revoked_at IS NULL
 		`, toUUID(clinicID), toUUID(linkID))
@@ -289,8 +289,8 @@ func (s *Store) ListEvents(ctx context.Context, clinicID, planID id.ID) ([]domai
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT se.id, se.workspace_id, se.link_id, se.kind, se.metadata, se.created_at
-			FROM share_events se
-			JOIN share_links sl ON sl.id = se.link_id
+			FROM tp_share_events se
+			JOIN tp_share_links sl ON sl.id = se.link_id
 			WHERE se.workspace_id = $1 AND sl.plan_id = $2
 			ORDER BY se.created_at DESC
 			LIMIT 100

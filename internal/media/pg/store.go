@@ -29,7 +29,7 @@ func (s *Store) SaveAsset(ctx context.Context, asset domain.Asset) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO media_assets (id, workspace_id, object_key, kind, content_type, bytes, byte_size)
+			INSERT INTO tp_media_assets (id, workspace_id, object_key, kind, content_type, bytes, byte_size)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (workspace_id, object_key) DO UPDATE SET
 				kind = EXCLUDED.kind,
@@ -56,7 +56,7 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 		var aid, ws pgtype.UUID
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, object_key, kind, content_type, bytes
-			FROM media_assets
+			FROM tp_media_assets
 			WHERE workspace_id = $1 AND object_key = $2
 		`, toUUID(workspaceID), key)
 		if err := row.Scan(&aid, &ws, &out.Key, &out.Kind, &out.ContentType, &out.Bytes); err != nil {

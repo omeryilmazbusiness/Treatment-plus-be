@@ -31,7 +31,7 @@ func (s *Store) ListDiagnoses(ctx context.Context, wsID id.ID, includeInactive b
 		}
 		query := `
 			SELECT id, workspace_id, code, name, is_active, created_at, updated_at
-			FROM diagnoses
+			FROM tp_diagnoses
 			WHERE workspace_id = $1 `
 		if !includeInactive {
 			query += ` AND is_active = true `
@@ -68,7 +68,7 @@ func (s *Store) GetDiagnosis(ctx context.Context, wsID id.ID, diagID id.ID) (dom
 		var dID, wsUUID pgtype.UUID
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, code, name, is_active, created_at, updated_at
-			FROM diagnoses
+			FROM tp_diagnoses
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(diagID))
 		if err := row.Scan(&dID, &wsUUID, &out.Code, &out.Name, &out.IsActive, &out.CreatedAt, &out.UpdatedAt); err != nil {
@@ -90,7 +90,7 @@ func (s *Store) SaveDiagnosis(ctx context.Context, d domain.Diagnosis) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO diagnoses (id, workspace_id, code, name, is_active)
+			INSERT INTO tp_diagnoses (id, workspace_id, code, name, is_active)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (workspace_id, code) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -115,7 +115,7 @@ func (s *Store) ListTreatments(ctx context.Context, wsID id.ID, includeInactive 
 		}
 		query := `
 			SELECT id, workspace_id, code, name, is_active, created_at, updated_at
-			FROM treatments
+			FROM tp_treatments
 			WHERE workspace_id = $1 `
 		if !includeInactive {
 			query += ` AND is_active = true `
@@ -152,7 +152,7 @@ func (s *Store) GetTreatment(ctx context.Context, wsID id.ID, treatID id.ID) (do
 		var tID, wsUUID pgtype.UUID
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, code, name, is_active, created_at, updated_at
-			FROM treatments
+			FROM tp_treatments
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(treatID))
 		if err := row.Scan(&tID, &wsUUID, &out.Code, &out.Name, &out.IsActive, &out.CreatedAt, &out.UpdatedAt); err != nil {
@@ -174,7 +174,7 @@ func (s *Store) SaveTreatment(ctx context.Context, t domain.Treatment) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO treatments (id, workspace_id, code, name, is_active)
+			INSERT INTO tp_treatments (id, workspace_id, code, name, is_active)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (workspace_id, code) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -198,7 +198,7 @@ func (s *Store) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) 
 		}
 		// Delete price items for this treatment
 		_, err := tx.Exec(ctx, `
-			DELETE FROM price_items
+			DELETE FROM tp_price_items
 			WHERE workspace_id = $1 AND treatment_id = $2
 		`, toUUID(wsID), toUUID(treatID))
 		if err != nil {
@@ -206,7 +206,7 @@ func (s *Store) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) 
 		}
 		// Unlink from plan items so existing plan history remains intact
 		_, err = tx.Exec(ctx, `
-			UPDATE plan_items
+			UPDATE tp_plan_items
 			SET treatment_id = NULL
 			WHERE workspace_id = $1 AND treatment_id = $2
 		`, toUUID(wsID), toUUID(treatID))
@@ -214,7 +214,7 @@ func (s *Store) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) 
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			DELETE FROM treatments
+			DELETE FROM tp_treatments
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(treatID))
 		if err != nil {
@@ -235,7 +235,7 @@ func (s *Store) ListPriceLists(ctx context.Context, wsID id.ID) ([]domain.PriceL
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT id, workspace_id, name, currency, is_default, is_active, created_at, updated_at
-			FROM price_lists
+			FROM tp_price_lists
 			WHERE workspace_id = $1
 			ORDER BY is_default DESC, name ASC
 		`, toUUID(wsID))
@@ -272,7 +272,7 @@ func (s *Store) GetPriceList(ctx context.Context, wsID id.ID, listID id.ID) (dom
 		var curr string
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, name, currency, is_default, is_active, created_at, updated_at
-			FROM price_lists
+			FROM tp_price_lists
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(listID))
 		if err := row.Scan(&plID, &wsUUID, &pl.Name, &curr, &pl.IsDefault, &pl.IsActive, &pl.CreatedAt, &pl.UpdatedAt); err != nil {
@@ -287,7 +287,7 @@ func (s *Store) GetPriceList(ctx context.Context, wsID id.ID, listID id.ID) (dom
 
 		itemRows, err := tx.Query(ctx, `
 			SELECT id, workspace_id, price_list_id, treatment_id, amount, created_at, updated_at
-			FROM price_items
+			FROM tp_price_items
 			WHERE workspace_id = $1 AND price_list_id = $2
 		`, toUUID(wsID), toUUID(listID))
 		if err != nil {
@@ -323,7 +323,7 @@ func (s *Store) GetDefaultPriceList(ctx context.Context, wsID id.ID) (domain.Pri
 		var curr string
 		row := tx.QueryRow(ctx, `
 			SELECT id, workspace_id, name, currency, is_default, is_active, created_at, updated_at
-			FROM price_lists
+			FROM tp_price_lists
 			WHERE workspace_id = $1 AND is_default = true
 			LIMIT 1
 		`, toUUID(wsID))
@@ -339,7 +339,7 @@ func (s *Store) GetDefaultPriceList(ctx context.Context, wsID id.ID) (domain.Pri
 
 		itemRows, err := tx.Query(ctx, `
 			SELECT id, workspace_id, price_list_id, treatment_id, amount, created_at, updated_at
-			FROM price_items
+			FROM tp_price_items
 			WHERE workspace_id = $1 AND price_list_id = $2
 		`, toUUID(wsID), toUUID(pl.ID))
 		if err != nil {
@@ -371,11 +371,11 @@ func (s *Store) SavePriceList(ctx context.Context, pl domain.PriceList) error {
 		}
 		if pl.IsDefault {
 			_, _ = tx.Exec(ctx, `
-				UPDATE price_lists SET is_default = false WHERE workspace_id = $1
+				UPDATE tp_price_lists SET is_default = false WHERE workspace_id = $1
 			`, toUUID(pl.WorkspaceID))
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO price_lists (id, workspace_id, name, currency, is_default, is_active)
+			INSERT INTO tp_price_lists (id, workspace_id, name, currency, is_default, is_active)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -401,7 +401,7 @@ func (s *Store) SavePriceItems(ctx context.Context, wsID id.ID, listID id.ID, it
 		}
 		for _, it := range items {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO price_items (id, workspace_id, price_list_id, treatment_id, amount)
+				INSERT INTO tp_price_items (id, workspace_id, price_list_id, treatment_id, amount)
 				VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (price_list_id, treatment_id) DO UPDATE SET
 					amount = EXCLUDED.amount,

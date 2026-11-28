@@ -1,10 +1,10 @@
 -- name: ClinicGetSettings :one
 SELECT workspace_id, name, locale, currency, palette, logo_key, phone, map_url, intro, legal, created_at, updated_at
-FROM clinic_settings
+FROM tp_clinic_settings
 WHERE workspace_id = sqlc.arg('workspace_id');
 
 -- name: ClinicUpsertSettings :one
-INSERT INTO clinic_settings (
+INSERT INTO tp_clinic_settings (
     workspace_id, name, locale, currency, palette, logo_key, phone, map_url, intro, legal
 ) VALUES (
     sqlc.arg('workspace_id'),

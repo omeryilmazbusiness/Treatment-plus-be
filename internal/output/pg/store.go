@@ -30,7 +30,7 @@ func (s *Store) GetView(ctx context.Context, clinicID, planID id.ID) (domain.Pla
 		var payload []byte
 		row := tx.QueryRow(ctx, `
 			SELECT status, snapshot_json
-			FROM plans
+			FROM tp_plans
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(clinicID), toUUID(planID))
 		if err := row.Scan(&status, &payload); err != nil {
@@ -54,7 +54,7 @@ func (s *Store) SaveDocument(ctx context.Context, doc domain.Document) error {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO plan_documents (plan_id, workspace_id, content_type, page_count, byte_size, bytes)
+			INSERT INTO tp_plan_documents (plan_id, workspace_id, content_type, page_count, byte_size, bytes)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (plan_id) DO UPDATE SET
 				content_type = EXCLUDED.content_type,
@@ -82,7 +82,7 @@ func (s *Store) GetDocument(ctx context.Context, workspaceID, planID id.ID) (dom
 		var pid, ws pgtype.UUID
 		row := tx.QueryRow(ctx, `
 			SELECT plan_id, workspace_id, content_type, page_count, bytes, created_at
-			FROM plan_documents
+			FROM tp_plan_documents
 			WHERE workspace_id = $1 AND plan_id = $2
 		`, toUUID(workspaceID), toUUID(planID))
 		if err := row.Scan(&pid, &ws, &out.ContentType, &out.PageCount, &out.Bytes, &out.CreatedAt); err != nil {

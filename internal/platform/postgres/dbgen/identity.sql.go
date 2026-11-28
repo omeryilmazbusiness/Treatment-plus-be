@@ -12,7 +12,7 @@ import (
 )
 
 const identityCountVisibleClinics = `-- name: IdentityCountVisibleClinics :one
-SELECT count(*)::bigint AS n FROM clinics
+SELECT count(*)::bigint AS n FROM tp_clinics
 `
 
 func (q *Queries) IdentityCountVisibleClinics(ctx context.Context) (int64, error) {
@@ -66,7 +66,7 @@ func (q *Queries) IdentityFindAccountByWorkspace(ctx context.Context, workspaceI
 
 const identityGetClinicByID = `-- name: IdentityGetClinicByID :one
 SELECT id, name, owner_user_id, kind, created_at, updated_at
-FROM clinics
+FROM tp_clinics
 WHERE id = $1
 `
 
@@ -242,7 +242,7 @@ func (q *Queries) IdentitySaveSession(ctx context.Context, arg IdentitySaveSessi
 }
 
 const identityVisibleClinicID = `-- name: IdentityVisibleClinicID :one
-SELECT id FROM clinics WHERE id = $1
+SELECT id FROM tp_clinics WHERE id = $1
 `
 
 func (q *Queries) IdentityVisibleClinicID(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {

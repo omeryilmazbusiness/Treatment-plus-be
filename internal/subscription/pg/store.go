@@ -29,7 +29,7 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 		SELECT id, tier, name, description, billing_interval, price_cents, currency,
 		       plan_quota, has_3d_viz, has_patient_portal, has_telemetry,
 		       has_digital_signature, has_onboarding_session, features, is_active, created_at
-		FROM subscription_plans
+		FROM tp_subscription_plans
 		WHERE is_active = true
 		ORDER BY price_cents ASC
 	`)
@@ -68,7 +68,7 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 		SELECT id, tier, name, description, billing_interval, price_cents, currency,
 		       plan_quota, has_3d_viz, has_patient_portal, has_telemetry,
 		       has_digital_signature, has_onboarding_session, features, is_active, created_at
-		FROM subscription_plans
+		FROM tp_subscription_plans
 		WHERE id = $1
 	`, planID).Scan(
 		&p.ID, &p.Tier, &p.Name, &p.Description, &p.BillingInterval, &p.PriceCents, &p.Currency,
@@ -109,8 +109,8 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 			       sp.price_cents, sp.currency, sp.plan_quota, sp.has_3d_viz,
 			       sp.has_patient_portal, sp.has_telemetry, sp.has_digital_signature,
 			       sp.has_onboarding_session, sp.features, sp.is_active, sp.created_at
-			FROM clinic_subscriptions cs
-			JOIN subscription_plans sp ON sp.id = cs.plan_id
+			FROM tp_clinic_subscriptions cs
+			JOIN tp_subscription_plans sp ON sp.id = cs.plan_id
 			WHERE cs.workspace_id = $1
 		`, toUUID(clinicID))
 
@@ -149,7 +149,7 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 		}
 
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO clinic_subscriptions (
+			INSERT INTO tp_clinic_subscriptions (
 				id, workspace_id, plan_id, status, current_period_start, current_period_end,
 				cancel_at_period_end, canceled_at, plans_created_count, usage_period_start, created_at, updated_at
 			) VALUES (
@@ -194,7 +194,7 @@ func (s *Store) IncrementPlanCount(ctx context.Context, clinicID id.ID) error {
 		}
 
 		tag, err := tx.Exec(ctx, `
-			UPDATE clinic_subscriptions
+			UPDATE tp_clinic_subscriptions
 			SET plans_created_count = plans_created_count + 1, updated_at = now()
 			WHERE workspace_id = $1
 		`, toUUID(clinicID))
@@ -215,7 +215,7 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 		}
 
 		tag, err := tx.Exec(ctx, `
-			UPDATE clinic_subscriptions
+			UPDATE tp_clinic_subscriptions
 			SET plans_created_count = 0, usage_period_start = $2, updated_at = now()
 			WHERE workspace_id = $1
 		`, toUUID(clinicID), periodStart)
@@ -238,7 +238,7 @@ func nonZeroTime(t, fallback time.Time) time.Time {
 
 func (s *Store) CreateDemoRequest(ctx context.Context, req domain.DemoRequest) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO demo_requests (id, website_url, clinic_name, contact_name, email, phone, notes, status, created_at)
+		INSERT INTO tp_demo_requests (id, website_url, clinic_name, contact_name, email, phone, notes, status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`,
 		toUUID(req.ID),
@@ -257,7 +257,7 @@ func (s *Store) CreateDemoRequest(ctx context.Context, req domain.DemoRequest) e
 func (s *Store) ListDemoRequests(ctx context.Context) ([]domain.DemoRequest, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, website_url, clinic_name, contact_name, email, phone, notes, status, created_at
-		FROM demo_requests
+		FROM tp_demo_requests
 		ORDER BY created_at DESC
 		LIMIT 100
 	`)

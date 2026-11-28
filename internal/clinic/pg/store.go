@@ -53,7 +53,7 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 			       highlights_json, doctor_json, lab_json, awards_json, hotel_json,
 			       team_json, reviews_json, before_after_json, cta_json,
 			       template_id, show_motifs
-			FROM clinic_settings
+			FROM tp_clinic_settings
 			WHERE workspace_id = $1
 		`, toUUID(workspaceID))
 
@@ -191,7 +191,7 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 		}
 
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO clinic_settings (
+			INSERT INTO tp_clinic_settings (
 				workspace_id, name, slogan, locale, currency, palette,
 				logo_key, cover_image_key, phone, email, website, address, hours,
 				map_url, intro, legal, about_text, about_image_key, welcome_body,
