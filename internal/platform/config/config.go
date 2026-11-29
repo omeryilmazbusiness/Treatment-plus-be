@@ -43,6 +43,7 @@ type Database struct {
 	MinConns        int32
 	MaxConnLifetime time.Duration
 	MaxConnIdleTime time.Duration
+	AutoMigrate     bool
 }
 
 type Auth struct {
@@ -115,6 +116,7 @@ func Load() (Config, error) {
 			MinConns:        int32(envInt("DB_MIN_CONNS", 2)),
 			MaxConnLifetime: envDuration("DB_MAX_CONN_LIFETIME", 45*time.Minute),
 			MaxConnIdleTime: envDuration("DB_MAX_CONN_IDLE_TIME", 10*time.Minute),
+			AutoMigrate:     envBool("DB_AUTO_MIGRATE", true),
 		},
 		Auth: Auth{
 			JWTAccessSecret: env("JWT_ACCESS_SECRET", ""),

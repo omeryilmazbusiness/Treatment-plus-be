@@ -186,6 +186,12 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Database.AutoMigrate {
+		if err := postgres.MigrateUp(ctx, pool, log); err != nil {
+			pool.Close()
+			return nil, err
+		}
+	}
 
 	clk := clock.System{}
 	tokens, err := authn.NewJWT(cfg.Auth, clk)

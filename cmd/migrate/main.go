@@ -1,21 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/logger"
+	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres"
 )
 
 func main() {
-	dir := flag.String("dir", "db/migrations", "migrations directory")
+	dir := flag.String("dir", "", "optional migrations directory (defaults to embedded db/migrations)")
 	command := flag.String("command", "up", "up|down|version")
 	flag.Parse()
 
@@ -26,9 +27,26 @@ func main() {
 	}
 	log := logger.New(cfg.App.LogLevel, cfg.App.LogFormat)
 
-	source := "file://" + *dir
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := postgres.NewPool(ctx, cfg.Database)
+	if err != nil {
+		log.Error("postgres connect failed", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	if *command == "up" && *dir == "" {
+		if err := postgres.MigrateUp(ctx, pool, log); err != nil {
+			log.Error("migrate failed", "command", *command, "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	log.Info("migrate starting", "command", *command, "dir", *dir)
-	m, err := migrate.New(source, cfg.Database.URL)
+	m, err := postgres.NewMigrator(pool, *dir)
 	if err != nil {
 		log.Error("migrate open", "error", err, "dir", *dir)
 		os.Exit(1)

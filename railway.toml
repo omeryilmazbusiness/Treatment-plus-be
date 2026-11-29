@@ -4,7 +4,7 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 startCommand = "/app/api"
-preDeployCommand = ["/app/migrate -dir=/app/db/migrations -command=up"]
+preDeployCommand = ["/app/migrate -command=up"]
 healthcheckPath = "/healthz"
 healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"
