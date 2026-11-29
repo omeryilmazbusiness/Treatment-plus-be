@@ -87,6 +87,10 @@ type SubscriptionEnforcer interface {
 	RecordPlanUsage(ctx context.Context, wsID id.ID) error
 }
 
+type MediaUploader interface {
+	Upload(ctx context.Context, wsID id.ID, kind, contentType string, raw []byte) (key string, err error)
+}
+
 type PatientStore interface {
 	ListPatients(ctx context.Context, wsID id.ID) ([]domain.Patient, error)
 	GetPatient(ctx context.Context, wsID id.ID, patientID id.ID) (domain.Patient, error)

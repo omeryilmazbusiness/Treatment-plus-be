@@ -658,3 +658,64 @@ func TestService_CreateUltimate_EndToEnd(t *testing.T) {
 	}
 }
 
+type fakeMediaUploader struct {
+	calls int
+	kind  string
+	ct    string
+	raw   []byte
+	key   string
+}
+
+func (f *fakeMediaUploader) Upload(_ context.Context, wsID id.ID, kind, contentType string, raw []byte) (string, error) {
+	f.calls++
+	f.kind = kind
+	f.ct = contentType
+	f.raw = append([]byte(nil), raw...)
+	f.key = wsID.String() + "/" + kind + "/uploaded-xray-key"
+	return f.key, nil
+}
+
+func TestService_InlineXrayDataURLUploadedToMedia(t *testing.T) {
+	svc, _, _, _, _, _ := setupTestService()
+	uploader := &fakeMediaUploader{}
+	svc.WithMedia(uploader)
+
+	ctx := context.Background()
+	wsID := id.New()
+	patient, err := svc.CreatePatient(ctx, wsID, "Ayşe Yılmaz", "0555 111 2233")
+	if err != nil {
+		t.Fatalf("CreatePatient failed: %v", err)
+	}
+
+	// Minimal valid PNG header bytes encoded as base64 data URL.
+	dataURL := "data:image/png;base64,iVBORw0KGgo="
+
+	created, err := svc.CreatePlan(ctx, wsID, app.CreatePlanInput{
+		PatientID: patient.ID,
+		Title:     "Teşhis Planı",
+		Situation: domain.Situation{XrayKey: dataURL},
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan failed: %v", err)
+	}
+	if uploader.calls != 1 || uploader.kind != "xray" || uploader.ct != "image/png" {
+		t.Fatalf("unexpected upload call: %+v", uploader)
+	}
+	if created.Situation.XrayKey != uploader.key {
+		t.Fatalf("expected stored xray_key %q, got %q", uploader.key, created.Situation.XrayKey)
+	}
+
+	updated, err := svc.UpdatePlanHeader(ctx, wsID, created.ID, app.UpdatePlanHeaderInput{
+		Situation: &domain.Situation{XrayKey: dataURL},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlanHeader failed: %v", err)
+	}
+	if uploader.calls != 2 {
+		t.Fatalf("expected 2 upload calls, got %d", uploader.calls)
+	}
+	if updated.Situation.XrayKey != uploader.key {
+		t.Fatalf("expected updated xray_key %q, got %q", uploader.key, updated.Situation.XrayKey)
+	}
+}
+

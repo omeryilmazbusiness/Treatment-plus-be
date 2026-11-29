@@ -277,6 +277,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	)
 
 	planSvc.WithSubscription(&planSubAdapter{svc: subSvc})
+	planSvc.WithMedia(&planMediaAdapter{svc: mediaSvc})
 
 	srv := httpx.NewServer(httpx.Options{
 		Config: cfg,
@@ -639,6 +640,18 @@ func (a *planSubAdapter) CanCreatePlan(ctx context.Context, wsID id.ID, kind str
 
 func (a *planSubAdapter) RecordPlanUsage(ctx context.Context, wsID id.ID) error {
 	return a.svc.RecordPlanUsage(ctx, wsID)
+}
+
+type planMediaAdapter struct {
+	svc *mediaapp.Service
+}
+
+func (a *planMediaAdapter) Upload(ctx context.Context, wsID id.ID, kind, contentType string, raw []byte) (string, error) {
+	asset, err := a.svc.Upload(ctx, wsID, kind, contentType, raw)
+	if err != nil {
+		return "", err
+	}
+	return asset.Key, nil
 }
 
 func (a *API) Close() {

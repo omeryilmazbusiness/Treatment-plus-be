@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -20,6 +21,7 @@ type Service struct {
 	catalog      CatalogReader
 	settings     SettingsReader
 	sub          SubscriptionEnforcer
+	media        MediaUploader
 	encrypter    Encrypter
 	log          *slog.Logger
 }
@@ -44,6 +46,12 @@ func NewService(
 // WithSubscription configures the subscription & quota enforcer.
 func (s *Service) WithSubscription(sub SubscriptionEnforcer) *Service {
 	s.sub = sub
+	return s
+}
+
+// WithMedia configures media uploading so inline base64 X-ray data URLs are stored in S3/object storage.
+func (s *Service) WithMedia(media MediaUploader) *Service {
+	s.media = media
 	return s
 }
 
@@ -238,6 +246,10 @@ func (s *Service) CreatePlan(ctx context.Context, wsID id.ID, input CreatePlanIn
 		title = "Tedavi Planı"
 	}
 	situation := domain.MergeSituation(input.Diagnoses, input.Situation)
+	situation, err = s.persistInlineXray(ctx, wsID, situation)
+	if err != nil {
+		return domain.Plan{}, err
+	}
 
 	planKind := domain.KindClassic
 	if input.Kind == string(domain.KindUltimate) {
@@ -343,7 +355,12 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 		}
 	}
 	if in.Situation != nil {
-		current.Situation = domain.MergeSituation(nil, *in.Situation)
+		sit := domain.MergeSituation(nil, *in.Situation)
+		sit, err = s.persistInlineXray(ctx, wsID, sit)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		current.Situation = sit
 		current.Diagnoses = current.Situation.Diagnoses()
 	}
 	if in.Diagnoses != nil {
@@ -992,4 +1009,38 @@ func moneyCurrency(raw string) (money.Currency, error) {
 		return "", errx.New("invalid_currency", "unsupported currency", errx.ErrInvalid)
 	}
 	return curr, nil
+}
+
+// persistInlineXray uploads base64 data:image/* X-ray payloads to object storage (S3)
+// via MediaUploader so Postgres only stores the S3 key, matching logo/media handling.
+func (s *Service) persistInlineXray(ctx context.Context, wsID id.ID, sit domain.Situation) (domain.Situation, error) {
+	if s.media == nil {
+		return sit, nil
+	}
+	raw := strings.TrimSpace(sit.XrayKey)
+	if !strings.HasPrefix(strings.ToLower(raw), "data:image/") {
+		return sit, nil
+	}
+	header, payload, ok := strings.Cut(raw, ",")
+	if !ok {
+		return sit, errx.New("invalid_media", "malformed xray data url", errx.ErrInvalid)
+	}
+	headerLower := strings.ToLower(header)
+	if !strings.Contains(headerLower, ";base64") {
+		return sit, errx.New("invalid_media", "xray data url must be base64 encoded", errx.ErrInvalid)
+	}
+	mime := strings.TrimPrefix(headerLower, "data:")
+	if semi := strings.IndexByte(mime, ';'); semi >= 0 {
+		mime = mime[:semi]
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(payload))
+	if err != nil {
+		return sit, errx.New("invalid_media", "invalid xray base64 payload", errx.ErrInvalid)
+	}
+	key, err := s.media.Upload(ctx, wsID, "xray", mime, decoded)
+	if err != nil {
+		return sit, err
+	}
+	sit.XrayKey = key
+	return sit, nil
 }
