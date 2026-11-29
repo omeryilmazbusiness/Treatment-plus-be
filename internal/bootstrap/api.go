@@ -1,14 +1,12 @@
 // Package bootstrap is the composition root helper. Only cmd/* imports this package.
-// Concrete adapters are wired here; use-cases never see pgx, Redis, or HTTP types.
+// Concrete adapters are wired here; use-cases never see pgx or HTTP types.
 package bootstrap
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 
 	aihttp "github.com/treatment-plus/treatment-plus-be/internal/ai/http"
 	catalogapp "github.com/treatment-plus/treatment-plus-be/internal/catalog/app"
@@ -23,12 +21,15 @@ import (
 	identitypg "github.com/treatment-plus/treatment-plus-be/internal/identity/pg"
 	mediaapp "github.com/treatment-plus/treatment-plus-be/internal/media/app"
 	mediahttp "github.com/treatment-plus/treatment-plus-be/internal/media/http"
-	mediapg "github.com/treatment-plus/treatment-plus-be/internal/media/pg"
+	mediamem "github.com/treatment-plus/treatment-plus-be/internal/media/mem"
+	medias3 "github.com/treatment-plus/treatment-plus-be/internal/media/s3"
 	outputapp "github.com/treatment-plus/treatment-plus-be/internal/output/app"
 	outputdomain "github.com/treatment-plus/treatment-plus-be/internal/output/domain"
 	outputhttp "github.com/treatment-plus/treatment-plus-be/internal/output/http"
+	outputmem "github.com/treatment-plus/treatment-plus-be/internal/output/mem"
 	outputpdf "github.com/treatment-plus/treatment-plus-be/internal/output/pdf"
 	outputpg "github.com/treatment-plus/treatment-plus-be/internal/output/pg"
+	outputs3 "github.com/treatment-plus/treatment-plus-be/internal/output/s3"
 	planapp "github.com/treatment-plus/treatment-plus-be/internal/plan/app"
 	planhttp "github.com/treatment-plus/treatment-plus-be/internal/plan/http"
 	planpg "github.com/treatment-plus/treatment-plus-be/internal/plan/pg"
@@ -36,7 +37,6 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/httpx"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres"
-	"github.com/treatment-plus/treatment-plus-be/internal/platform/redisx"
 	shareapp "github.com/treatment-plus/treatment-plus-be/internal/share/app"
 	sharehttp "github.com/treatment-plus/treatment-plus-be/internal/share/http"
 	sharepg "github.com/treatment-plus/treatment-plus-be/internal/share/pg"
@@ -54,7 +54,6 @@ import (
 type API struct {
 	Server *httpx.Server
 	Pool   *pgxpool.Pool
-	Redis  *redis.Client
 	Log    *slog.Logger
 }
 
@@ -188,22 +187,10 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		return nil, err
 	}
 
-	rdb, err := redisx.New(cfg.Redis)
-	if err != nil {
-		pool.Close()
-		return nil, err
-	}
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		pool.Close()
-		_ = rdb.Close()
-		return nil, fmt.Errorf("redis: ping: %w", err)
-	}
-
 	clk := clock.System{}
 	tokens, err := authn.NewJWT(cfg.Auth, clk)
 	if err != nil {
 		pool.Close()
-		_ = rdb.Close()
 		return nil, err
 	}
 
@@ -228,7 +215,6 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	)
 	if err != nil {
 		pool.Close()
-		_ = rdb.Close()
 		return nil, err
 	}
 
@@ -245,11 +231,33 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		encrypter,
 	).WithLogger(log)
 
-	mediaStore := mediapg.New(pool)
+	var (
+		mediaStore mediaapp.AssetStore
+		docStore   outputapp.DocumentStore
+	)
+	if cfg.Object.Enabled() {
+		s3Media, err := medias3.New(cfg.Object)
+		if err != nil {
+			pool.Close()
+			return nil, err
+		}
+		s3Docs, err := outputs3.New(cfg.Object)
+		if err != nil {
+			pool.Close()
+			return nil, err
+		}
+		mediaStore = s3Media
+		docStore = s3Docs
+		log.Info("object storage configured", "backend", "s3", "bucket", cfg.Object.Bucket, "endpoint", cfg.Object.Endpoint)
+	} else {
+		mediaStore = mediamem.New()
+		docStore = outputmem.New()
+		log.Info("object storage configured", "backend", "memory")
+	}
 	mediaSvc := mediaapp.NewService(mediaStore)
-	outputStore := outputpg.New(pool)
-	outputReader := &planPDFReaderAdapter{store: outputStore, planSvc: planSvc}
-	outputSvc := outputapp.NewService(outputReader, outputpdf.NewRenderer(), mediaSvc, outputStore, outputpdf.AwardJPEG())
+	outputPlanStore := outputpg.New(pool)
+	outputReader := &planPDFReaderAdapter{store: outputPlanStore, planSvc: planSvc}
+	outputSvc := outputapp.NewService(outputReader, outputpdf.NewRenderer(), mediaSvc, docStore, outputpdf.AwardJPEG())
 	vizSvc := vizapp.NewService(&planVizAdapter{svc: planSvc})
 
 	shareStore := sharepg.New(pool)
@@ -269,7 +277,6 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		Log:    log,
 		Ready: []httpx.Readiness{
 			postgres.Checker{Pool: pool},
-			redisx.Checker{Client: rdb},
 		},
 		Registrars: []httpx.RouteRegistrar{
 			identityhttp.NewHandler(identitySvc, tokens),
@@ -285,7 +292,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		},
 	})
 
-	return &API{Server: srv, Pool: pool, Redis: rdb, Log: log}, nil
+	return &API{Server: srv, Pool: pool, Log: log}, nil
 }
 
 type planVizAdapter struct {
@@ -629,9 +636,6 @@ func (a *planSubAdapter) RecordPlanUsage(ctx context.Context, wsID id.ID) error 
 }
 
 func (a *API) Close() {
-	if a.Redis != nil {
-		_ = a.Redis.Close()
-	}
 	if a.Pool != nil {
 		a.Pool.Close()
 	}

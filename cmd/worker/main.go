@@ -10,7 +10,6 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/bootstrap"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/logger"
-	"github.com/treatment-plus/treatment-plus-be/internal/platform/otelx"
 )
 
 func main() {
@@ -19,9 +18,6 @@ func main() {
 		panic(err)
 	}
 	log := logger.New(cfg.App.LogLevel, cfg.App.LogFormat)
-
-	_, shutdownTracer := otelx.Init(cfg.OTel)
-	defer func() { _ = shutdownTracer(context.Background()) }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	w, err := bootstrap.NewWorker(ctx, cfg, log)

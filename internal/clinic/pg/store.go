@@ -11,6 +11,7 @@ import (
 
 	"github.com/treatment-plus/treatment-plus-be/internal/clinic/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/rls"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
@@ -24,6 +25,9 @@ func New(pool *pgxpool.Pool) *Store {
 }
 
 func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Settings, error) {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != workspaceID.String() {
+		return domain.Settings{}, errx.ErrNotFound
+	}
 	var out domain.Settings
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
@@ -186,6 +190,9 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 	}
 
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if cid := ctxkey.ClinicID(ctx); cid != "" && cid != settings.WorkspaceID.String() {
+			return errx.ErrForbidden
+		}
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}

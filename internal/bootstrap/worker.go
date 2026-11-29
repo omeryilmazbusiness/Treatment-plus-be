@@ -2,24 +2,20 @@ package bootstrap
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres"
-	"github.com/treatment-plus/treatment-plus-be/internal/platform/redisx"
 )
 
 // Worker is the async process. Phase 0 is idle: it holds connections and waits.
 // Phase 7+ drains outbox (PDF, AI, mail, expiry).
 type Worker struct {
 	Pool   *pgxpool.Pool
-	Redis  *redis.Client
 	Log    *slog.Logger
 	tick   time.Duration
 	stop   chan struct{}
@@ -31,23 +27,12 @@ func NewWorker(ctx context.Context, cfg config.Config, log *slog.Logger) (*Worke
 	if err != nil {
 		return nil, err
 	}
-	rdb, err := redisx.New(cfg.Redis)
-	if err != nil {
-		pool.Close()
-		return nil, err
-	}
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		pool.Close()
-		_ = rdb.Close()
-		return nil, fmt.Errorf("redis: ping: %w", err)
-	}
 
 	return &Worker{
-		Pool:  pool,
-		Redis: rdb,
-		Log:   log,
-		tick:  15 * time.Second,
-		stop:  make(chan struct{}),
+		Pool: pool,
+		Log:  log,
+		tick: 15 * time.Second,
+		stop: make(chan struct{}),
 	}, nil
 }
 
@@ -75,9 +60,6 @@ func (w *Worker) Shutdown() {
 
 func (w *Worker) Close() {
 	w.Shutdown()
-	if w.Redis != nil {
-		_ = w.Redis.Close()
-	}
 	if w.Pool != nil {
 		w.Pool.Close()
 	}

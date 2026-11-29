@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/rls"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 	"github.com/treatment-plus/treatment-plus-be/internal/subscription/domain"
@@ -88,6 +89,9 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 }
 
 func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (domain.ClinicSubscription, error) {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != clinicID.String() {
+		return domain.ClinicSubscription{}, errx.New("subscription_not_found", "clinic has no active subscription", errx.ErrNotFound)
+	}
 	var out domain.ClinicSubscription
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {

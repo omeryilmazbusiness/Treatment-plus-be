@@ -15,21 +15,16 @@ type Config struct {
 	App      App
 	HTTP     HTTP
 	Database Database
-	Redis    Redis
 	Auth     Auth
 	Object   Object
-	AI       AI
-	OTel     OTel
 }
 
 type App struct {
-	Name          string
-	Env           string
-	Version       string
-	URL           string
-	InternalToken string
-	LogLevel      string
-	LogFormat     string
+	Env       string
+	Version   string
+	URL       string
+	LogLevel  string
+	LogFormat string
 }
 
 type HTTP struct {
@@ -44,49 +39,54 @@ type HTTP struct {
 
 type Database struct {
 	URL             string
-	AppURL          string
-	ReadURL         string
 	MaxConns        int32
 	MinConns        int32
 	MaxConnLifetime time.Duration
 	MaxConnIdleTime time.Duration
 }
 
-// RuntimeURL is the API role. Prefer a non-superuser so FORCE RLS is not bypassed.
-func (d Database) RuntimeURL() string {
-	if d.AppURL != "" {
-		return d.AppURL
-	}
-	return d.URL
-}
-
-type Redis struct {
-	URL string
-}
-
 type Auth struct {
-	JWTAccessSecret  string
-	JWTRefreshSecret string
-	KMSKey           string
-	AccessTTL        time.Duration
-	RefreshTTL       time.Duration
+	JWTAccessSecret string
+	KMSKey          string
+	AccessTTL       time.Duration
+	RefreshTTL      time.Duration
 }
 
+// Object holds S3-compatible object storage configuration (e.g. Railway Storage Buckets).
+// Reads S3_* variables first, falling back to Railway's native bucket variable names
+// (ENDPOINT, REGION, BUCKET, ACCESS_KEY_ID, SECRET_ACCESS_KEY).
 type Object struct {
 	Endpoint  string
 	Region    string
 	Bucket    string
 	AccessKey string
 	SecretKey string
+	PathStyle bool
 }
 
-type AI struct {
-	OpenAIKey string
+// Enabled reports whether S3-compatible object storage is configured.
+func (o Object) Enabled() bool {
+	return o.Bucket != ""
 }
 
-type OTel struct {
-	Enabled     bool
-	ServiceName string
+func (o Object) validate() error {
+	anySet := o.Endpoint != "" || o.Bucket != "" || o.AccessKey != "" || o.SecretKey != ""
+	if !anySet {
+		return nil
+	}
+	if o.Endpoint == "" {
+		return fmt.Errorf("config: S3_ENDPOINT (or ENDPOINT) is required when object storage is configured")
+	}
+	if o.Bucket == "" {
+		return fmt.Errorf("config: S3_BUCKET (or BUCKET) is required when object storage is configured")
+	}
+	if o.AccessKey == "" {
+		return fmt.Errorf("config: S3_ACCESS_KEY (or ACCESS_KEY_ID) is required when object storage is configured")
+	}
+	if o.SecretKey == "" {
+		return fmt.Errorf("config: S3_SECRET_KEY (or SECRET_ACCESS_KEY) is required when object storage is configured")
+	}
+	return nil
 }
 
 func Load() (Config, error) {
@@ -94,13 +94,11 @@ func Load() (Config, error) {
 
 	cfg := Config{
 		App: App{
-			Name:          env("APP_NAME", "treatment-plus-be"),
-			Env:           env("APP_ENV", "local"),
-			Version:       env("APP_VERSION", "0.0.0"),
-			URL:           env("APP_URL", "http://localhost:8080"),
-			InternalToken: env("INTERNAL_TOKEN", ""),
-			LogLevel:      env("LOG_LEVEL", "info"),
-			LogFormat:     env("LOG_FORMAT", "json"),
+			Env:       env("APP_ENV", "local"),
+			Version:   env("APP_VERSION", "0.0.0"),
+			URL:       env("APP_URL", "http://localhost:8080"),
+			LogLevel:  env("LOG_LEVEL", "info"),
+			LogFormat: env("LOG_FORMAT", "json"),
 		},
 		HTTP: HTTP{
 			Addr:            env("HTTP_ADDR", ":8080"),
@@ -113,49 +111,34 @@ func Load() (Config, error) {
 		},
 		Database: Database{
 			URL:             env("DATABASE_URL", "postgres://treatment:treatment@localhost:5434/treatment_plus?sslmode=disable"),
-			AppURL:          env("DATABASE_APP_URL", ""),
-			ReadURL:         env("DATABASE_RO_URL", ""),
 			MaxConns:        int32(envInt("DB_MAX_CONNS", 20)),
 			MinConns:        int32(envInt("DB_MIN_CONNS", 2)),
 			MaxConnLifetime: envDuration("DB_MAX_CONN_LIFETIME", 45*time.Minute),
 			MaxConnIdleTime: envDuration("DB_MAX_CONN_IDLE_TIME", 10*time.Minute),
 		},
-		Redis: Redis{
-			URL: env("REDIS_URL", "redis://localhost:6380/0"),
-		},
 		Auth: Auth{
-			JWTAccessSecret:  env("JWT_ACCESS_SECRET", ""),
-			JWTRefreshSecret: env("JWT_REFRESH_SECRET", ""),
-			KMSKey:           env("KMS_KEY", ""),
-			AccessTTL:        envDuration("JWT_ACCESS_TTL", 30*24*time.Hour),
-			RefreshTTL:       envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
+			JWTAccessSecret: env("JWT_ACCESS_SECRET", ""),
+			KMSKey:          env("KMS_KEY", ""),
+			AccessTTL:       envDuration("JWT_ACCESS_TTL", 30*24*time.Hour),
+			RefreshTTL:      envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
 		},
 		Object: Object{
-			Endpoint:  env("S3_ENDPOINT", ""),
-			Region:    env("S3_REGION", "auto"),
-			Bucket:    env("S3_BUCKET", ""),
-			AccessKey: env("S3_ACCESS_KEY", ""),
-			SecretKey: env("S3_SECRET_KEY", ""),
-		},
-		AI: AI{
-			OpenAIKey: env("OPENAI_API_KEY", ""),
-		},
-		OTel: OTel{
-			Enabled:     envBool("OTEL_ENABLED", false),
-			ServiceName: env("OTEL_SERVICE_NAME", "treatment-plus-api"),
+			Endpoint:  envAny("S3_ENDPOINT", "ENDPOINT", ""),
+			Region:    envAny("S3_REGION", "REGION", "auto"),
+			Bucket:    envAny("S3_BUCKET", "BUCKET", ""),
+			AccessKey: envAny("S3_ACCESS_KEY", "ACCESS_KEY_ID", ""),
+			SecretKey: envAny("S3_SECRET_KEY", "SECRET_ACCESS_KEY", ""),
+			PathStyle: envBool("S3_PATH_STYLE", false),
 		},
 	}
 
 	if cfg.Database.URL == "" {
 		return Config{}, fmt.Errorf("config: DATABASE_URL is required")
 	}
-	if cfg.Redis.URL == "" {
-		return Config{}, fmt.Errorf("config: REDIS_URL is required")
-	}
-	if cfg.IsLocal() && cfg.Database.AppURL == "" {
-		cfg.Database.AppURL = "postgres://treatment_app:treatment@localhost:5434/treatment_plus?sslmode=disable"
-	}
 	if err := cfg.Auth.apply(cfg.IsLocal()); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.Object.validate(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -184,6 +167,16 @@ func (c Config) IsLocal() bool { return c.App.Env == "local" || c.App.Env == "te
 
 func env(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envAny(primary, secondary, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(primary)); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv(secondary)); v != "" {
 		return v
 	}
 	return fallback
@@ -240,4 +233,3 @@ func splitCSV(v string) []string {
 	}
 	return out
 }
-

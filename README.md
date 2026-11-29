@@ -12,14 +12,14 @@ make up
 ```
 
 - API: `http://localhost:8080/healthz` (proses)
-- Hazır: `http://localhost:8080/readyz` (Postgres + Redis)
+- Hazır: `http://localhost:8080/readyz` (Postgres)
 - Auth: `POST /v1/auth/register` (`role`: clinic|personal), login/refresh/logout, `GET /v1/auth/me`
-- Local compose: Postgres `localhost:5434`, Redis `localhost:6380` (5432/6379 çakışmasın diye)
+- Local compose: Postgres `localhost:5434` (5432 çakışmasın diye)
 
 Ayrı komutlar:
 
 ```bash
-make docker-up      # Postgres 16 + Redis
+make docker-up      # Postgres 16
 make migrate-up     # golang-migrate
 make run            # cmd/api
 make worker         # cmd/worker (Faz 0 boş kuyruk)
@@ -61,15 +61,15 @@ Sekiz bounded context. Domain paketi `net/http`, `pgx` veya vendor SDK görmez. 
 
 ## Env
 
-Zorunlu: `DATABASE_URL`, `REDIS_URL`.
+Zorunlu: `DATABASE_URL` (production'da ayrıca `JWT_ACCESS_SECRET`, `KMS_KEY`, `APP_URL`, `CORS_ORIGINS`).
 
-Local API: `DATABASE_APP_URL` (`treatment_app`, NOBYPASSRLS). Migrate owner `DATABASE_URL`. Production tek non-superuser URL yeter.
+Medya & PDF / Railway Bucket: `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (opsiyonel `S3_PATH_STYLE=false`). Railway'in otomatik inject ettiği `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` değişkenleri de doğrudan desteklenir. Boş bırakılırsa local'de in-memory storage kullanılır.
 
-Sonra: `JWT_*`, `INTERNAL_TOKEN`, `KMS_KEY`, `S3_*`, `OPENAI_*`, `APP_URL`. Sırlar image’a gömülmez; Railway variables.
+Sırlar image’a gömülmez; Railway variables.
 
 ## Railway
 
-EU, private network. Servisler: `api`, `worker`, Postgres, Redis.
+EU, private network. Servisler: `api`, `worker`, Postgres, Storage Bucket.
 
 - API: `railway.toml` — pre-deploy migrate, health `/healthz`
 - Worker: `railway.worker.toml`

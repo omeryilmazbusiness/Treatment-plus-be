@@ -1,1 +1,0 @@
-DROP TABLE IF EXISTS clinic_settings CASCADE;

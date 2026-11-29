@@ -14,6 +14,7 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres/dbgen"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/rls"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
@@ -28,6 +29,9 @@ func New(pool *pgxpool.Pool) *Store {
 }
 
 func (s *Store) GetVisible(ctx context.Context, workspaceID id.ID) (domain.Workspace, error) {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != workspaceID.String() {
+		return domain.Workspace{}, errx.ErrNotFound
+	}
 	var out domain.Workspace
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
