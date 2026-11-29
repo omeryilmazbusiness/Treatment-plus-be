@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -124,12 +125,12 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 	if _, err := s.lookup.FindByEmail(ctx, email); err == nil {
 		return AuthResult{}, errx.New("email_taken", "email already registered", errx.ErrConflict)
 	} else if !errors.Is(err, errx.ErrNotFound) {
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity register: lookup email: %w", err)
 	}
 
 	hash, err := s.hasher.Hash(in.Password)
 	if err != nil {
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity register: hash password: %w", err)
 	}
 
 	now := s.clock.Now()
@@ -152,22 +153,29 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 	}
 	session, rawRefresh, err := s.newSession(userID, workspaceID, role, id.New(), now)
 	if err != nil {
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity register: new session: %w", err)
 	}
 
 	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
 		if err := tx.CreateAccount(ctx, account); err != nil {
-			return err
+			return fmt.Errorf("identity register: create account: %w", err)
 		}
-		return tx.SaveSession(ctx, session)
+		if err := tx.SaveSession(ctx, session); err != nil {
+			return fmt.Errorf("identity register: save session: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return AuthResult{}, err
 	}
 	if err := s.provisionProfile(ctx, workspaceID, name, role, in.Clinic); err != nil {
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity register: provision profile: %w", err)
 	}
-	return s.issue(account, rawRefresh, now)
+	out, err := s.issue(account, rawRefresh, now)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity register: issue token: %w", err)
+	}
+	return out, nil
 }
 
 func (s *Service) provisionProfile(ctx context.Context, workspaceID id.ID, name string, role domain.Role, in ClinicProfile) error {
@@ -213,7 +221,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 		if errors.Is(err, errx.ErrNotFound) {
 			return AuthResult{}, errx.ErrUnauthenticated
 		}
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity login: lookup email: %w", err)
 	}
 	if err := s.hasher.Verify(account.User.PasswordHash, in.Password); err != nil {
 		return AuthResult{}, errx.ErrUnauthenticated
@@ -222,15 +230,22 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 	now := s.clock.Now()
 	session, rawRefresh, err := s.newSession(account.User.ID, account.Workspace.ID, account.Role, id.New(), now)
 	if err != nil {
-		return AuthResult{}, err
+		return AuthResult{}, fmt.Errorf("identity login: new session: %w", err)
 	}
 	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
-		return tx.SaveSession(ctx, session)
+		if err := tx.SaveSession(ctx, session); err != nil {
+			return fmt.Errorf("identity login: save session: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return AuthResult{}, err
 	}
-	return s.issue(account, rawRefresh, now)
+	out, err := s.issue(account, rawRefresh, now)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity login: issue token: %w", err)
+	}
+	return out, nil
 }
 
 func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, error) {

@@ -44,5 +44,6 @@ func WriteError(w http.ResponseWriter, err error) {
 		}
 	}
 
+	recordResponseError(w, err, code)
 	writeJSON(w, status, errorBody{Error: errorPayload{Code: code, Message: message}})
 }

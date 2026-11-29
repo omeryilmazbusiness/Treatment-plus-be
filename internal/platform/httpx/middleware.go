@@ -45,7 +45,9 @@ func maxBytes(n int64) func(http.Handler) http.Handler {
 
 type statusWriter struct {
 	http.ResponseWriter
-	code int
+	code    int
+	err     error
+	errCode string
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -53,19 +55,60 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func recordResponseError(w http.ResponseWriter, err error, code string) {
+	for w != nil {
+		if sw, ok := w.(*statusWriter); ok {
+			sw.err = err
+			sw.errCode = code
+			return
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = u.Unwrap()
+	}
+}
+
 func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		next.ServeHTTP(sw, r)
-		if l := loggerFrom(r.Context()); l != nil {
-			l.Info("http",
-				"method", r.Method,
-				"path", r.URL.Path,
-				"status", sw.code,
-				"dur_ms", time.Since(start).Milliseconds(),
-				"trace_id", ctxkey.TraceID(r.Context()),
-			)
+		l := loggerFrom(r.Context())
+		if l == nil {
+			return
+		}
+		attrs := []any{
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.code,
+			"dur_ms", time.Since(start).Milliseconds(),
+			"trace_id", ctxkey.TraceID(r.Context()),
+		}
+		if cid := ctxkey.ClinicID(r.Context()); cid != "" {
+			attrs = append(attrs, "clinic_id", cid)
+		}
+		if uid := ctxkey.UserID(r.Context()); uid != "" {
+			attrs = append(attrs, "user_id", uid)
+		}
+		if sw.errCode != "" {
+			attrs = append(attrs, "error_code", sw.errCode)
+		}
+		if sw.err != nil {
+			attrs = append(attrs, "error", sw.err.Error())
+		}
+		switch {
+		case sw.code >= http.StatusInternalServerError:
+			l.Error("http", attrs...)
+		case sw.code >= http.StatusBadRequest:
+			l.Warn("http", attrs...)
+		default:
+			l.Info("http", attrs...)
 		}
 	})
 }

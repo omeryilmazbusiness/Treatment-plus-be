@@ -27,12 +27,22 @@ func main() {
 	log := logger.New(cfg.App.LogLevel, cfg.App.LogFormat)
 
 	source := "file://" + *dir
+	log.Info("migrate starting", "command", *command, "dir", *dir)
 	m, err := migrate.New(source, cfg.Database.URL)
 	if err != nil {
-		log.Error("migrate open", "error", err)
+		log.Error("migrate open", "error", err, "dir", *dir)
 		os.Exit(1)
 	}
 	defer func() { _, _ = m.Close() }()
+
+	beforeVer, beforeDirty, beforeErr := m.Version()
+	if errors.Is(beforeErr, migrate.ErrNilVersion) {
+		log.Info("migrate current version", "version", "none", "dirty", false)
+	} else if beforeErr != nil {
+		log.Warn("migrate version check failed", "error", beforeErr)
+	} else {
+		log.Info("migrate current version", "version", beforeVer, "dirty", beforeDirty)
+	}
 
 	switch *command {
 	case "up":
@@ -40,20 +50,27 @@ func main() {
 	case "down":
 		err = m.Steps(-1)
 	case "version":
-		var v uint
-		var dirty bool
-		v, dirty, err = m.Version()
-		if err == nil {
-			log.Info("migrate version", "version", v, "dirty", dirty)
+		if beforeErr == nil || errors.Is(beforeErr, migrate.ErrNilVersion) {
 			return
 		}
+		err = beforeErr
 	default:
 		err = fmt.Errorf("unknown command %q", *command)
 	}
 
-	if err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		log.Error("migrate failed", "error", err)
+	if errors.Is(err, migrate.ErrNoChange) {
+		log.Info("migrate no change", "command", *command, "version", beforeVer, "dirty", beforeDirty)
+		return
+	}
+	if err != nil {
+		log.Error("migrate failed", "command", *command, "error", err)
 		os.Exit(1)
 	}
-	log.Info("migrate ok", "command", *command)
+
+	afterVer, afterDirty, afterErr := m.Version()
+	if errors.Is(afterErr, migrate.ErrNilVersion) {
+		log.Info("migrate ok", "command", *command, "version", "none", "dirty", false)
+		return
+	}
+	log.Info("migrate ok", "command", *command, "version", afterVer, "dirty", afterDirty)
 }
