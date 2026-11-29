@@ -105,6 +105,12 @@ func newFakeS3Client(t *testing.T, expectedBucket string, pathStyle bool) *http.
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(obj.body)
 
+		case http.MethodDelete:
+			mu.Lock()
+			delete(objects, key)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -178,5 +184,25 @@ func TestStore_SaveAndGetAsset_RailwayVirtualHostStyle(t *testing.T) {
 	// Cross-tenant write -> ErrForbidden
 	if err := store.SaveAsset(ctxB, asset); !errors.Is(err, errx.ErrForbidden) {
 		t.Fatalf("expected ErrForbidden for cross-tenant save, got %v", err)
+	}
+
+	// Cross-tenant delete -> ErrForbidden
+	if err := store.DeleteAsset(ctxB, wsA, key); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for cross-tenant delete, got %v", err)
+	}
+	if err := store.DeleteAsset(ctxB, wsB, key); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for wrong-prefix delete, got %v", err)
+	}
+
+	// Owner delete removes object from S3
+	if err := store.DeleteAsset(ctxA, wsA, key); err != nil {
+		t.Fatalf("DeleteAsset: %v", err)
+	}
+	if _, err := store.GetAsset(ctxA, wsA, key); !errors.Is(err, errx.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after delete, got %v", err)
+	}
+	// Deleting again is idempotent
+	if err := store.DeleteAsset(ctxA, wsA, key); err != nil {
+		t.Fatalf("idempotent DeleteAsset: %v", err)
 	}
 }

@@ -144,6 +144,28 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	return asset, nil
 }
 
+func (s *Store) DeleteAsset(ctx context.Context, workspaceID id.ID, key string) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != workspaceID.String() {
+		return errx.ErrForbidden
+	}
+	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if key == "" || !strings.HasPrefix(key, workspaceID.String()+"/") || strings.Contains(key, "..") {
+		return errx.ErrForbidden
+	}
+
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("media/s3: delete %s: %w", key, err)
+	}
+	return nil
+}
+
 func parseKind(metaKind, key string) domain.Kind {
 	if metaKind != "" {
 		if k, err := domain.ParseKind(metaKind); err == nil {

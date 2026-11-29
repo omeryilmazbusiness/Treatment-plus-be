@@ -58,6 +58,14 @@ func (s *Service) Resolve(ctx context.Context, workspaceID id.ID, key string) ([
 	return a.Bytes, nil
 }
 
+func (s *Service) Delete(ctx context.Context, workspaceID id.ID, key string) error {
+	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if workspaceID.IsZero() || key == "" {
+		return errx.New("invalid_id", "workspace and key required", errx.ErrInvalid)
+	}
+	return s.store.DeleteAsset(ctx, workspaceID, key)
+}
+
 func sniff(declared string, raw []byte) string {
 	if kind := domain.DetectImage(raw); kind != "" {
 		return kind

@@ -89,6 +89,7 @@ type SubscriptionEnforcer interface {
 
 type MediaUploader interface {
 	Upload(ctx context.Context, wsID id.ID, kind, contentType string, raw []byte) (key string, err error)
+	Delete(ctx context.Context, wsID id.ID, key string) error
 }
 
 type PatientStore interface {

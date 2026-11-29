@@ -32,6 +32,7 @@ func (h *Handler) Register(r chi.Router) {
 			r.Use(h.auth.Require)
 		}
 		r.Post("/media", h.upload)
+		r.Delete("/media/*", h.delete)
 	})
 	r.Get("/media/*", h.serve)
 }
@@ -107,6 +108,32 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		"content_type": asset.ContentType,
 		"size":         len(asset.Bytes),
 	})
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+	wsID, err := workspaceID(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	key := chi.URLParam(r, "*")
+	if key == "" {
+		key = r.URL.Query().Get("key")
+	}
+	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if key == "" {
+		httpx.WriteError(w, errx.New("invalid_key", "media key required", errx.ErrInvalid))
+		return
+	}
+	if !strings.HasPrefix(key, wsID.String()+"/") || strings.Contains(key, "..") {
+		httpx.WriteError(w, errx.ErrForbidden)
+		return
+	}
+	if err := h.svc.Delete(r.Context(), wsID, key); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func workspaceID(r *http.Request) (id.ID, error) {

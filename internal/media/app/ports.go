@@ -10,4 +10,5 @@ import (
 type AssetStore interface {
 	SaveAsset(ctx context.Context, asset domain.Asset) error
 	GetAsset(ctx context.Context, workspaceID id.ID, key string) (domain.Asset, error)
+	DeleteAsset(ctx context.Context, workspaceID id.ID, key string) error
 }

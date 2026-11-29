@@ -48,3 +48,13 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	}
 	return a, nil
 }
+
+func (s *Store) DeleteAsset(ctx context.Context, workspaceID id.ID, key string) error {
+	if denyRead(ctx, workspaceID) {
+		return errx.ErrForbidden
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, workspaceID.String()+"|"+key)
+	return nil
+}

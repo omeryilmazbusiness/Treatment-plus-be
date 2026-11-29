@@ -654,6 +654,10 @@ func (a *planMediaAdapter) Upload(ctx context.Context, wsID id.ID, kind, content
 	return asset.Key, nil
 }
 
+func (a *planMediaAdapter) Delete(ctx context.Context, wsID id.ID, key string) error {
+	return a.svc.Delete(ctx, wsID, key)
+}
+
 func (a *API) Close() {
 	if a.Pool != nil {
 		a.Pool.Close()

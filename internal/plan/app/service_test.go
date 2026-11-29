@@ -659,11 +659,12 @@ func TestService_CreateUltimate_EndToEnd(t *testing.T) {
 }
 
 type fakeMediaUploader struct {
-	calls int
-	kind  string
-	ct    string
-	raw   []byte
-	key   string
+	calls   int
+	kind    string
+	ct      string
+	raw     []byte
+	key     string
+	deleted []string
 }
 
 func (f *fakeMediaUploader) Upload(_ context.Context, wsID id.ID, kind, contentType string, raw []byte) (string, error) {
@@ -671,8 +672,13 @@ func (f *fakeMediaUploader) Upload(_ context.Context, wsID id.ID, kind, contentT
 	f.kind = kind
 	f.ct = contentType
 	f.raw = append([]byte(nil), raw...)
-	f.key = wsID.String() + "/" + kind + "/uploaded-xray-key"
+	f.key = wsID.String() + "/" + kind + "/uploaded-xray-key-" + id.New().String()
 	return f.key, nil
+}
+
+func (f *fakeMediaUploader) Delete(_ context.Context, _ id.ID, key string) error {
+	f.deleted = append(f.deleted, key)
+	return nil
 }
 
 func TestService_InlineXrayDataURLUploadedToMedia(t *testing.T) {
@@ -698,24 +704,54 @@ func TestService_InlineXrayDataURLUploadedToMedia(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreatePlan failed: %v", err)
 	}
+	firstKey := uploader.key
 	if uploader.calls != 1 || uploader.kind != "xray" || uploader.ct != "image/png" {
 		t.Fatalf("unexpected upload call: %+v", uploader)
 	}
-	if created.Situation.XrayKey != uploader.key {
-		t.Fatalf("expected stored xray_key %q, got %q", uploader.key, created.Situation.XrayKey)
+	if created.Situation.XrayKey != firstKey {
+		t.Fatalf("expected stored xray_key %q, got %q", firstKey, created.Situation.XrayKey)
 	}
 
+	// Replacing with a new X-ray uploads the new key and deletes the old key from S3.
 	updated, err := svc.UpdatePlanHeader(ctx, wsID, created.ID, app.UpdatePlanHeaderInput{
 		Situation: &domain.Situation{XrayKey: dataURL},
 	})
 	if err != nil {
 		t.Fatalf("UpdatePlanHeader failed: %v", err)
 	}
+	secondKey := uploader.key
 	if uploader.calls != 2 {
 		t.Fatalf("expected 2 upload calls, got %d", uploader.calls)
 	}
-	if updated.Situation.XrayKey != uploader.key {
-		t.Fatalf("expected updated xray_key %q, got %q", uploader.key, updated.Situation.XrayKey)
+	if updated.Situation.XrayKey != secondKey {
+		t.Fatalf("expected updated xray_key %q, got %q", secondKey, updated.Situation.XrayKey)
+	}
+	if len(uploader.deleted) != 1 || uploader.deleted[0] != firstKey {
+		t.Fatalf("expected old xray key %q to be deleted, got %v", firstKey, uploader.deleted)
+	}
+
+	// Saving with the same X-ray key must NOT delete it.
+	if _, err := svc.UpdatePlanHeader(ctx, wsID, created.ID, app.UpdatePlanHeaderInput{
+		Situation: &domain.Situation{XrayKey: secondKey},
+	}); err != nil {
+		t.Fatalf("UpdatePlanHeader (same key) failed: %v", err)
+	}
+	if len(uploader.deleted) != 1 {
+		t.Fatalf("expected no additional deletes when key unchanged, got %v", uploader.deleted)
+	}
+
+	// Clearing X-ray key deletes the previous key from S3.
+	cleared, err := svc.UpdatePlanHeader(ctx, wsID, created.ID, app.UpdatePlanHeaderInput{
+		Situation: &domain.Situation{XrayKey: ""},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlanHeader (clear) failed: %v", err)
+	}
+	if cleared.Situation.XrayKey != "" {
+		t.Fatalf("expected empty xray_key after clear, got %q", cleared.Situation.XrayKey)
+	}
+	if len(uploader.deleted) != 2 || uploader.deleted[1] != secondKey {
+		t.Fatalf("expected second xray key %q to be deleted on clear, got %v", secondKey, uploader.deleted)
 	}
 }
 

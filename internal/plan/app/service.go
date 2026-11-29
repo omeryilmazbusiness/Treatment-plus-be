@@ -354,6 +354,7 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 			current.TotalsGrand = totals.Grand
 		}
 	}
+	prevXrayKey := strings.TrimSpace(current.Situation.XrayKey)
 	if in.Situation != nil {
 		sit := domain.MergeSituation(nil, *in.Situation)
 		sit, err = s.persistInlineXray(ctx, wsID, sit)
@@ -378,6 +379,12 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 	}
 	if err := s.planStore.UpdatePlanHeader(ctx, current); err != nil {
 		return domain.Plan{}, err
+	}
+	nextXrayKey := strings.TrimSpace(current.Situation.XrayKey)
+	if s.media != nil && prevXrayKey != "" && prevXrayKey != nextXrayKey && isWorkspaceXrayKey(wsID, prevXrayKey) {
+		if err := s.media.Delete(ctx, wsID, prevXrayKey); err != nil {
+			s.logger().WarnContext(ctx, "failed to delete replaced xray asset from object storage", "workspace_id", wsID, "plan_id", planID, "key", prevXrayKey, "error", err)
+		}
 	}
 	s.logger().InfoContext(ctx, "plan header updated", "workspace_id", wsID, "plan_id", planID)
 	return s.GetPlan(ctx, wsID, planID)
@@ -1043,4 +1050,9 @@ func (s *Service) persistInlineXray(ctx context.Context, wsID id.ID, sit domain.
 	}
 	sit.XrayKey = key
 	return sit, nil
+}
+
+func isWorkspaceXrayKey(wsID id.ID, key string) bool {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(key), "/")
+	return strings.HasPrefix(trimmed, wsID.String()+"/xray/") && !strings.Contains(trimmed, "..")
 }

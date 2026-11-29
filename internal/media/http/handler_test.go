@@ -61,6 +61,36 @@ func TestMediaUploadAndReject(t *testing.T) {
 	if out["key"] == nil || out["kind"] != "logo" {
 		t.Fatalf("%v", out)
 	}
+	uploadedKey, _ := out["key"].(string)
+
+	// Cross-tenant delete must be forbidden
+	otherWs, otherUser := id.New(), id.New()
+	otherTok, _, err := jwtAuth.Issue(otherUser, otherWs, identitydomain.RoleClinic, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	crossDel := httptest.NewRequest(http.MethodDelete, "/v1/media/"+uploadedKey, nil)
+	crossDel.Header.Set("Authorization", "Bearer "+otherTok)
+	crossRec := httptest.NewRecorder()
+	r.ServeHTTP(crossRec, crossDel)
+	if crossRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant delete, got %d", crossRec.Code)
+	}
+
+	// Owner delete removes object and subsequent GET returns 404
+	delReq := httptest.NewRequest(http.MethodDelete, "/v1/media/"+uploadedKey, nil)
+	delReq.Header.Set("Authorization", "Bearer "+token)
+	delRec := httptest.NewRecorder()
+	r.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 on delete, got %d %s", delRec.Code, delRec.Body.String())
+	}
+	getAfterDel := httptest.NewRequest(http.MethodGet, "/v1/media/"+uploadedKey, nil)
+	getRec := httptest.NewRecorder()
+	r.ServeHTTP(getRec, getAfterDel)
+	if getRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after delete, got %d", getRec.Code)
+	}
 
 	bad := httptest.NewRequest(http.MethodPost, "/v1/media", bytes.NewReader([]byte("nope")))
 	bad.Header.Set("Authorization", "Bearer "+token)
