@@ -394,6 +394,22 @@ func (a *sharePlanAdapter) GetPlanForShare(ctx context.Context, clinicID, planID
 		})
 	}
 
+	var sharedDoc *shareapp.SharedDoctor
+	if p.Situation.Doctor != nil && p.Situation.Doctor.Name != "" {
+		var docStats []shareapp.SharedStat
+		for _, st := range p.Situation.Doctor.Stats {
+			docStats = append(docStats, shareapp.SharedStat{Value: st.Value, Label: st.Label})
+		}
+		sharedDoc = &shareapp.SharedDoctor{
+			Name:     p.Situation.Doctor.Name,
+			Title:    p.Situation.Doctor.Title,
+			Subtitle: p.Situation.Doctor.Subtitle,
+			Bio:      p.Situation.Doctor.Bio,
+			PhotoKey: p.Situation.Doctor.PhotoKey,
+			Stats:    docStats,
+		}
+	}
+
 	return shareapp.SharedPlanData{
 		ID:                 p.ID,
 		ClinicID:           p.WorkspaceID,
@@ -413,6 +429,8 @@ func (a *sharePlanAdapter) GetPlanForShare(ctx context.Context, clinicID, planID
 			ChartTeeth:       p.Situation.ChartTeeth,
 			ToothFindings:    findings,
 			GeneralDiagnoses: p.Situation.GeneralDiagnoses,
+			Doctor:           sharedDoc,
+			TemplateID:       p.Situation.TemplateID,
 		},
 		Visits:         visits,
 		Items:          items,

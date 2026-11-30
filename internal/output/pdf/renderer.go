@@ -249,7 +249,11 @@ func (d *doc) pageSituation() {
 	d.pdf.SetXY(16, 38)
 	d.pdf.CellFormat(178, 6, d.copy.SituationLead, "", 0, "L", false, 0, "")
 	d.odontogram(16, 50, 178, d.snap.Situation.ChartTeeth, d.snap.Situation.ToothFindings)
-	d.photoOrPlate("xray", d.images.Xray, 16, 100, 178, 150, d.copy.SituationTitle)
+	xrayFallback := "Röntgen görüntüsü bulunmamaktadır"
+	if d.snap.Locale == "en" {
+		xrayFallback = "No X-ray image available"
+	}
+	d.photoOrPlate("xray", d.images.Xray, 16, 100, 178, 150, xrayFallback)
 	d.footer()
 }
 

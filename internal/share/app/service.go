@@ -146,6 +146,16 @@ func (s *Service) GetUltimatePlan(ctx context.Context, rawToken string) (Ultimat
 	if err != nil {
 		return UltimatePlanDTO{}, err
 	}
+	if planData.Situation.Doctor != nil && planData.Situation.Doctor.Name != "" {
+		clinicData.Doctor = *planData.Situation.Doctor
+		clinicData.SignerName = planData.Situation.Doctor.Name
+		if planData.Situation.Doctor.Title != "" {
+			clinicData.SignerTitle = planData.Situation.Doctor.Title
+		}
+	}
+	if planData.Situation.TemplateID != "" {
+		clinicData.TemplateID = planData.Situation.TemplateID
+	}
 
 	// Filter before/after cases: if plan specified case IDs, filter; else use clinic's cases
 	selectedCases := clinicData.BeforeAfter

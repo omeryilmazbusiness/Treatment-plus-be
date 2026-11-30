@@ -45,13 +45,24 @@ func (f ToothFinding) Valid() bool {
 
 // Situation is the per-PDF current state: panoramic x-ray + odontogram + general notes (Wise p.8–9).
 type Situation struct {
-	XrayKey          string         `json:"xray_key,omitempty"`
-	ChartTeeth       []string       `json:"chart_teeth,omitempty"`
-	ToothFindings    []ToothFinding `json:"tooth_findings,omitempty"`
-	GeneralDiagnoses []string       `json:"general_diagnoses,omitempty"`
+	XrayKey          string                `json:"xray_key,omitempty"`
+	ChartTeeth       []string              `json:"chart_teeth,omitempty"`
+	ToothFindings    []ToothFinding        `json:"tooth_findings,omitempty"`
+	GeneralDiagnoses []string              `json:"general_diagnoses,omitempty"`
+	Doctor           *ClinicDoctorSnapshot `json:"doctor,omitempty"`
+	TemplateID       string                `json:"template_id,omitempty"`
 }
 
 func (s *Situation) UnmarshalJSON(data []byte) error {
+	type rawDoctor struct {
+		Name          string               `json:"name"`
+		Title         string               `json:"title"`
+		Subtitle      string               `json:"subtitle"`
+		Bio           string               `json:"bio"`
+		PhotoKey      string               `json:"photo_key"`
+		PhotoKeyCamel string               `json:"photoKey"`
+		Stats         []ClinicStatSnapshot `json:"stats,omitempty"`
+	}
 	type rawSituation struct {
 		XrayKey          string         `json:"xray_key"`
 		XrayKeyCamel     string         `json:"xrayKey"`
@@ -61,6 +72,9 @@ func (s *Situation) UnmarshalJSON(data []byte) error {
 		ToothFindingsCam []ToothFinding `json:"toothFindings"`
 		GeneralDiags     []string       `json:"general_diagnoses"`
 		GeneralDiagsCam  []string       `json:"generalDiagnoses"`
+		Doctor           *rawDoctor     `json:"doctor"`
+		TemplateID       string         `json:"template_id"`
+		TemplateIDCamel  string         `json:"templateId"`
 	}
 	var raw rawSituation
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -82,11 +96,50 @@ func (s *Situation) UnmarshalJSON(data []byte) error {
 	if len(s.GeneralDiagnoses) == 0 {
 		s.GeneralDiagnoses = raw.GeneralDiagsCam
 	}
+	s.TemplateID = raw.TemplateID
+	if s.TemplateID == "" {
+		s.TemplateID = raw.TemplateIDCamel
+	}
+	if raw.Doctor != nil {
+		pk := raw.Doctor.PhotoKey
+		if pk == "" {
+			pk = raw.Doctor.PhotoKeyCamel
+		}
+		s.Doctor = &ClinicDoctorSnapshot{
+			Name:     raw.Doctor.Name,
+			Title:    raw.Doctor.Title,
+			Subtitle: raw.Doctor.Subtitle,
+			Bio:      raw.Doctor.Bio,
+			PhotoKey: pk,
+			Stats:    raw.Doctor.Stats,
+		}
+	}
 	return nil
 }
 
 func (s Situation) Normalize() Situation {
-	out := Situation{XrayKey: strings.TrimSpace(s.XrayKey)}
+	out := Situation{
+		XrayKey:    strings.TrimSpace(s.XrayKey),
+		TemplateID: strings.TrimSpace(s.TemplateID),
+	}
+	if s.Doctor != nil && strings.TrimSpace(s.Doctor.Name) != "" {
+		var stats []ClinicStatSnapshot
+		for _, st := range s.Doctor.Stats {
+			v := strings.TrimSpace(st.Value)
+			l := strings.TrimSpace(st.Label)
+			if v != "" || l != "" {
+				stats = append(stats, ClinicStatSnapshot{Value: v, Label: l})
+			}
+		}
+		out.Doctor = &ClinicDoctorSnapshot{
+			Name:     strings.TrimSpace(s.Doctor.Name),
+			Title:    strings.TrimSpace(s.Doctor.Title),
+			Subtitle: strings.TrimSpace(s.Doctor.Subtitle),
+			Bio:      strings.TrimSpace(s.Doctor.Bio),
+			PhotoKey: strings.TrimSpace(s.Doctor.PhotoKey),
+			Stats:    stats,
+		}
+	}
 	seenTooth := map[string]struct{}{}
 	for _, t := range s.ChartTeeth {
 		t = strings.TrimSpace(t)

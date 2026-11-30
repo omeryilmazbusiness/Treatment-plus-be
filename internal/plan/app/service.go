@@ -361,6 +361,12 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 		if err != nil {
 			return domain.Plan{}, err
 		}
+		if sit.Doctor == nil && current.Situation.Doctor != nil {
+			sit.Doctor = current.Situation.Doctor
+		}
+		if sit.TemplateID == "" && current.Situation.TemplateID != "" {
+			sit.TemplateID = current.Situation.TemplateID
+		}
 		current.Situation = sit
 		current.Diagnoses = current.Situation.Diagnoses()
 	}
@@ -625,6 +631,16 @@ func (s *Service) BuildSnapshot(ctx context.Context, wsID id.ID, planID id.ID) (
 		settings, err := s.settings.GetClinicSettings(ctx, wsID)
 		if err == nil {
 			clinicSnap = snapshotClinic(settings)
+			if current.Situation.Doctor != nil && current.Situation.Doctor.Name != "" {
+				clinicSnap.Doctor = *current.Situation.Doctor
+				clinicSnap.SignerName = current.Situation.Doctor.Name
+				if current.Situation.Doctor.Title != "" {
+					clinicSnap.SignerTitle = current.Situation.Doctor.Title
+				}
+			}
+			if current.Situation.TemplateID != "" {
+				clinicSnap.TemplateID = current.Situation.TemplateID
+			}
 			if current.Palette == "" {
 				if pal, err := domain.ParsePalette(settings.Palette); err == nil {
 					current.Palette = pal
