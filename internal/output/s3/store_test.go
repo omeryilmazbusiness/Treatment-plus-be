@@ -129,7 +129,7 @@ func TestStore_SaveAndGetDocument(t *testing.T) {
 		PlanID:      planID,
 		WorkspaceID: wsA,
 		ContentType: domain.ContentTypePDF,
-		PageCount:   23,
+		PageCount:   22,
 		Bytes:       pdfBytes,
 		CreatedAt:   time.Now().UTC(),
 	}
@@ -142,7 +142,7 @@ func TestStore_SaveAndGetDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDocument: %v", err)
 	}
-	if got.PlanID != planID || got.WorkspaceID != wsA || got.PageCount != 23 || got.ContentType != domain.ContentTypePDF {
+	if got.PlanID != planID || got.WorkspaceID != wsA || got.PageCount != 22 || got.ContentType != domain.ContentTypePDF {
 		t.Fatalf("unexpected doc metadata: %+v", got)
 	}
 	if !bytes.Equal(got.Bytes, pdfBytes) {

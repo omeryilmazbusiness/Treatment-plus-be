@@ -34,11 +34,11 @@ func TestGeneratePersistsAndGetRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.PageCount != 23 || doc.ContentType != domain.ContentTypePDF {
+	if doc.PageCount != 22 || doc.ContentType != domain.ContentTypePDF {
 		t.Fatalf("%+v", doc)
 	}
 	got, err := svc.Get(context.Background(), ws, planID)
-	if err != nil || got.PageCount != 23 {
+	if err != nil || got.PageCount != 22 {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

@@ -51,7 +51,7 @@ func (d *doc) footer() {
 	}
 	d.pdf.CellFormat(90, 5, name, "", 0, "L", false, 0, "")
 	d.pdf.SetXY(145, 289.5)
-	d.pdf.CellFormat(49, 5, fmt.Sprintf("%s %d / 23", d.copy.Page, d.pdf.PageNo()), "", 0, "R", false, 0, "")
+	d.pdf.CellFormat(49, 5, fmt.Sprintf("%s %d / 22", d.copy.Page, d.pdf.PageNo()), "", 0, "R", false, 0, "")
 }
 
 func (d *doc) headerBar(title string) {
@@ -87,6 +87,44 @@ func (d *doc) photoOrPlate(name string, raw []byte, x, y, w, h float64, label st
 		d.setText(d.theme.Muted)
 		d.pdf.SetXY(x, y+h/2-3)
 		d.pdf.CellFormat(w, 6, label, "", 0, "C", false, 0, "")
+	}
+}
+
+func (d *doc) putImageContain(name string, raw []byte, x, y, w, h float64) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	kind := detectImage(raw)
+	if kind == "" {
+		return false
+	}
+	opt := gofpdf.ImageOptions{ImageType: kind, ReadDpi: false}
+	info := d.pdf.RegisterImageOptionsReader(name, opt, bytes.NewReader(raw))
+	if info == nil {
+		return false
+	}
+	iw, ih := info.Width(), info.Height()
+	if iw <= 0 || ih <= 0 {
+		return false
+	}
+	scale := w / iw
+	if s := h / ih; s < scale {
+		scale = s
+	}
+	dw, dh := iw*scale, ih*scale
+	dx := x + (w-dw)/2
+	dy := y + (h-dh)/2
+	d.pdf.ImageOptions(name, dx, dy, dw, dh, false, opt, 0, "")
+	return true
+}
+
+func (d *doc) photoOrPlateContain(name string, raw []byte, x, y, w, h float64, label string) {
+	d.rect(x, y, w, h, d.theme.Soft)
+	if !d.putImageContain(name, raw, x, y, w, h) {
+		d.font("", 9)
+		d.setText(d.theme.Muted)
+		d.pdf.SetXY(x+2, y+h/2-3)
+		d.pdf.CellFormat(w-4, 6, label, "", 0, "C", false, 0, "")
 	}
 }
 

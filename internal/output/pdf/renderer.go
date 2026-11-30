@@ -47,7 +47,6 @@ func (r *Renderer) Render(_ context.Context, snap domain.Snapshot, images app.Im
 	d.pageAbout()
 	d.pageHighlights()
 	d.pageDoctor()
-	d.pagePhoto("doctor-photo", d.images.Doctor, d.snap.Clinic.Doctor.Name)
 	d.pageSituation()
 	d.pageFindings()
 	d.pageVisit(0)
@@ -206,14 +205,18 @@ func (d *doc) pageDoctor() {
 	d.add()
 	d.headerBar(d.copy.DoctorTitle)
 	doc := d.snap.Clinic.Doctor
+	doctorName := firstNonEmpty(doc.Name, d.snap.Clinic.SignerName)
+	const photoSize = 48.0
+	photoX := (210.0 - photoSize) / 2.0
+	d.photoOrPlateContain("doctor-photo", d.images.Doctor, photoX, 38, photoSize, photoSize, doctorName)
 	d.font("B", 20)
 	d.setText(d.theme.Primary)
-	d.pdf.SetXY(16, 42)
-	d.pdf.CellFormat(178, 10, firstNonEmpty(doc.Name, d.snap.Clinic.SignerName), "", 0, "L", false, 0, "")
+	d.pdf.SetXY(16, 94)
+	d.pdf.CellFormat(178, 10, doctorName, "", 0, "C", false, 0, "")
 	d.font("", 12)
 	d.setText(d.theme.Muted)
-	d.pdf.SetXY(16, 54)
-	d.pdf.CellFormat(178, 7, strings.TrimSpace(doc.Title+"  "+doc.Subtitle), "", 0, "L", false, 0, "")
+	d.pdf.SetXY(16, 105)
+	d.pdf.CellFormat(178, 7, strings.TrimSpace(doc.Title+"  "+doc.Subtitle), "", 0, "C", false, 0, "")
 	bio := strings.TrimSpace(doc.Bio)
 	if bio == "" || bio == "—" || bio == "-" {
 		if useEnglishCopy(d.snap.Locale) {
@@ -222,20 +225,20 @@ func (d *doc) pageDoctor() {
 			bio = "Kliniğimizin sorumlu hekimi estetik diş hekimliği, implantoloji ve dijital gülüş tasarımı alanlarında uzmanlaşmış olup, hasta konforunu ve klinik mükemmeliyeti esas almaktadır."
 		}
 	}
-	d.multi(16, 70, 178, 6.5, "", 12, d.theme.Ink, bio)
+	d.multi(16, 118, 178, 6.5, "", 12, d.theme.Ink, bio)
 	for i, st := range doc.Stats {
 		if i >= 3 {
 			break
 		}
 		x := 16 + float64(i)*60
-		d.rect(x, 210, 54, 36, d.theme.Soft)
+		d.rect(x, 212, 54, 36, d.theme.Soft)
 		d.font("B", 16)
 		d.setText(d.theme.Primary)
-		d.pdf.SetXY(x+6, 218)
+		d.pdf.SetXY(x+6, 220)
 		d.pdf.CellFormat(42, 8, st.Value, "", 0, "L", false, 0, "")
 		d.font("", 9)
 		d.setText(d.theme.Muted)
-		d.pdf.SetXY(x+6, 228)
+		d.pdf.SetXY(x+6, 230)
 		d.pdf.MultiCell(42, 4.5, st.Label, "", "", false)
 	}
 	d.footer()
