@@ -55,7 +55,6 @@ func (r *Renderer) Render(_ context.Context, snap domain.Snapshot, images app.Im
 	d.pageVisit(1)
 	d.pageAftercare()
 	d.pageUltimate()
-	d.pageVisual()
 	d.pageMaterial()
 	d.pageResult()
 	d.pagePhoto("lab-photo", firstBytes(d.images.Lab, d.images.About, d.images.Cover), firstNonEmpty(d.snap.Clinic.Lab.Title, d.copy.LabTitle))
@@ -593,14 +592,21 @@ func (d *doc) pageUltimate() {
 	d.add()
 	d.headerBar(d.copy.UltimateTitle)
 	d.multi(16, 48, 178, 7, "", 13, d.theme.Ink, d.copy.UltimateBody)
-	d.footer()
-}
 
-func (d *doc) pageVisual() {
-	d.add()
-	d.headerBar(d.copy.VisualTitle)
-	d.multi(16, 48, 178, 7, "", 13, d.theme.Ink, d.copy.VisualBody)
-	d.photoOrPlate("visual", d.images.Cover, 16, 100, 178, 150, d.copy.VisualTitle)
+	// Clickable "ŞİMDİ İZLE" / "WATCH NOW" button linking directly to the 3D simulation
+	btnX, btnY, btnW, btnH := 16.0, 108.0, 74.0, 15.0
+	d.rect(btnX, btnY, btnW, btnH, domain.RGB{R: 244, G: 123, B: 0})
+	d.font("B", 13)
+	d.setText(domain.RGB{R: 255, G: 255, B: 255})
+	d.pdf.SetXY(btnX, btnY+3.5)
+	label := firstNonEmpty(d.copy.WatchNow, "ŞİMDİ İZLE")
+	simURL := strings.TrimSpace(d.snap.SimulationURL)
+	if simURL == "" {
+		simURL = "/p/demo-preview?viz=1"
+	}
+	d.pdf.CellFormat(btnW, 8, label, "", 0, "C", false, 0, simURL)
+	d.pdf.LinkString(btnX, btnY, btnW, btnH, simURL)
+
 	d.footer()
 }
 

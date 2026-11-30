@@ -4,8 +4,9 @@ import "time"
 
 // Snapshot is the locked Classic payload. Output never recomputes prices.
 type Snapshot struct {
-	PlanID    string     `json:"plan_id"`
-	Title     string     `json:"title"`
+	PlanID        string     `json:"plan_id"`
+	SimulationURL string     `json:"simulation_url,omitempty"`
+	Title         string     `json:"title"`
 	Kind      string     `json:"kind"`
 	Currency  string     `json:"currency"`
 	Palette   string     `json:"palette"`

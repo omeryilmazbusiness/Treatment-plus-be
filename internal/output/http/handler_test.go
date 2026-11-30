@@ -126,7 +126,7 @@ func TestPlanPDF_GenerateDownloadAndDraftRejected(t *testing.T) {
 	}
 	var meta map[string]any
 	_ = json.Unmarshal(gen.Body.Bytes(), &meta)
-	if meta["page_count"] != float64(24) {
+	if meta["page_count"] != float64(23) {
 		t.Fatalf("meta %+v", meta)
 	}
 

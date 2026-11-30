@@ -42,7 +42,6 @@ import (
 	sharepg "github.com/treatment-plus/treatment-plus-be/internal/share/pg"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/clock"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/crypto"
-	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 	subapp "github.com/treatment-plus/treatment-plus-be/internal/subscription/app"
 	subhttp "github.com/treatment-plus/treatment-plus-be/internal/subscription/http"
@@ -310,9 +309,6 @@ func (a *planVizAdapter) GetReadyItems(ctx context.Context, workspaceID, planID 
 	p, err := a.svc.GetPlan(ctx, workspaceID, planID)
 	if err != nil {
 		return "", "", nil, err
-	}
-	if !p.IsReadyOrPresented() {
-		return "", "", nil, errx.New("plan_not_ready", "plan must be ready before 3D playlist", errx.ErrInvalid)
 	}
 	items := make([]vizapp.ItemRef, 0, len(p.Items))
 	for _, it := range p.Items {

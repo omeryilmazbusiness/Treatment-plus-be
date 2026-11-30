@@ -21,6 +21,7 @@ type Copy struct {
 	AftercareBody   string
 	UltimateTitle   string
 	UltimateBody    string
+	WatchNow        string
 	VisualTitle     string
 	VisualBody      string
 	MaterialTitle   string
@@ -90,6 +91,7 @@ func CopyFor(locale string) Copy {
 			AftercareBody:   "Follow the written aftercare sheet: hygiene, diet in the first days, and the review appointment. Call us if swelling, bleeding or pain increases.",
 			UltimateTitle:   "3D Simulation",
 			UltimateBody:    "Every step of your personalized treatment plan is visualised in interactive 3D on a digital jaw and tooth model. You can review the treatment stages, materials used, and expected clinical outcomes step by step in full detail.",
+			WatchNow:        "WATCH NOW",
 			VisualTitle:     "Planned result",
 			VisualBody:      "The next pages show the clinical and laboratory path to your new smile.",
 			MaterialTitle:   "Materials",
@@ -146,6 +148,7 @@ func CopyFor(locale string) Copy {
 		AftercareBody:   "Yazılı bakım formuna uyun: hijyen, ilk günlerin diyeti ve kontrol randevusu. Şişlik, kanama veya ağrı artarsa bizi arayın.",
 		UltimateTitle:   "3D Tedavi Simülasyonu",
 		UltimateBody:    "Planlanan tüm tedavi adımlarınız, kliniğimizin dijital altyapısında 3 boyutlu çene ve diş modeli üzerinde aşama aşama canlandırılır. Tedavi sürecinizi, kullanılacak materyalleri ve her seansın sonucunu interaktif 3D simülasyon üzerinden ayrıntılı olarak inceleyebilirsiniz.",
+		WatchNow:        "ŞİMDİ İZLE",
 		VisualTitle:     "Hedeflenen sonuç",
 		VisualBody:      "Sonraki sayfalar yeni gülüşünüze giden klinik ve laboratuvar yolunu gösterir.",
 		MaterialTitle:   "Malzemeler",

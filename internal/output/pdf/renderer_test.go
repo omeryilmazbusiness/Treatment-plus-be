@@ -59,7 +59,7 @@ func TestClassicRenderer_24PagesAndPDFHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 24 {
+	if pages != 23 {
 		t.Fatalf("pages %d", pages)
 	}
 	if !bytes.HasPrefix(raw, []byte("%PDF")) {
@@ -81,7 +81,7 @@ func TestClassicRenderer_EnglishPalette(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 24 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+	if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
 		t.Fatalf("pages=%d header=%q", pages, raw[:4])
 	}
 }
@@ -94,7 +94,7 @@ func TestClassicRenderer_ArabicRussianFallbackToEnglish(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", loc, err)
 		}
-		if pages != 24 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+		if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
 			t.Fatalf("%s: pages=%d", loc, pages)
 		}
 		if domain.CopyFor(loc).WelcomeTitle != domain.CopyFor("en").WelcomeTitle {
@@ -146,8 +146,8 @@ func TestClassicRenderer_FallbacksWhenFieldsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 24 {
-		t.Fatalf("expected 24 pages, got %d", pages)
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
 	}
 	if len(raw) < 20_000 {
 		t.Fatalf("generated PDF too small: %d bytes", len(raw))
@@ -175,10 +175,26 @@ func TestClassicRenderer_AllToothConditionsAndVisitOdontogram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 24 {
-		t.Fatalf("expected 24 pages, got %d", pages)
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
 	}
 	if !bytes.HasPrefix(raw, []byte("%PDF")) {
 		t.Fatalf("invalid PDF header")
+	}
+}
+
+func TestClassicRenderer_Page14WatchNowSimulationLink(t *testing.T) {
+	snap := sampleSnapshot()
+	snap.SimulationURL = "https://treatmentplus.local/p/test-token-123?viz=1"
+
+	raw, pages, err := pdf.NewRenderer().Render(context.Background(), snap, app.Images{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
+	}
+	if !bytes.Contains(raw, []byte("https://treatmentplus.local/p/test-token-123?viz=1")) {
+		t.Fatalf("expected page 14 Watch Now button to embed 3D simulation URI in PDF")
 	}
 }
