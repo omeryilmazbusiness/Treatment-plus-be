@@ -79,7 +79,7 @@ func MigrateUp(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error 
 		log.Warn("migrate version check failed", "error", beforeErr)
 	} else {
 		log.Info("migrate current version", "version", beforeVer, "dirty", beforeDirty)
-		if beforeVer > 1 {
+		if beforeVer > 2 {
 			if existingTables, err := listPublicTables(ctx, pool); err == nil && slices.Contains(existingTables, "tp_users") {
 				log.Info("reconciling squashed schema_migrations version to 1", "previous_version", beforeVer)
 				if fErr := m.Force(1); fErr != nil {

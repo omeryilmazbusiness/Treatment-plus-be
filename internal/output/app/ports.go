@@ -35,3 +35,7 @@ type DocumentStore interface {
 	SaveDocument(ctx context.Context, doc domain.Document) error
 	GetDocument(ctx context.Context, workspaceID, planID id.ID) (domain.Document, error)
 }
+
+type SimulationURLResolver interface {
+	ResolveSimulationURL(ctx context.Context, workspaceID, planID id.ID) (string, error)
+}

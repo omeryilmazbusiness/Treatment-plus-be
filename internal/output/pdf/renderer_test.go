@@ -185,7 +185,7 @@ func TestClassicRenderer_AllToothConditionsAndVisitOdontogram(t *testing.T) {
 
 func TestClassicRenderer_Page14WatchNowSimulationLink(t *testing.T) {
 	snap := sampleSnapshot()
-	snap.SimulationURL = "https://treatmentplus.local/p/test-token-123?viz=1"
+	snap.SimulationURL = "https://treatmentplus.local/viz/test-token-123"
 
 	raw, pages, err := pdf.NewRenderer().Render(context.Background(), snap, app.Images{})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestClassicRenderer_Page14WatchNowSimulationLink(t *testing.T) {
 	if pages != 23 {
 		t.Fatalf("expected 23 pages, got %d", pages)
 	}
-	if !bytes.Contains(raw, []byte("https://treatmentplus.local/p/test-token-123?viz=1")) {
+	if !bytes.Contains(raw, []byte("https://treatmentplus.local/viz/test-token-123")) {
 		t.Fatalf("expected page 14 Watch Now button to embed 3D simulation URI in PDF")
 	}
 }

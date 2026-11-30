@@ -29,16 +29,18 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
+		scope := string(link.NormalizedScope())
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO tp_share_links (
-				id, workspace_id, plan_id, token_hash, token_prefix, expires_at, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				id, workspace_id, plan_id, token_hash, token_prefix, scope, expires_at, created_at, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		`,
 			toUUID(link.ID),
 			toUUID(link.ClinicID),
 			toUUID(link.PlanID),
 			link.TokenHash,
 			link.TokenPrefix,
+			scope,
 			link.ExpiresAt,
 			link.CreatedAt,
 			link.UpdatedAt,
@@ -50,12 +52,14 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 			return errx.ErrForbidden
 		}
 
-		// Also update plan status to 'sent' if it was 'ready'
-		_, _ = tx.Exec(ctx, `
-			UPDATE tp_plans
-			SET status = 'sent', updated_at = now()
-			WHERE workspace_id = $1 AND id = $2 AND status = 'ready'
-		`, toUUID(link.ClinicID), toUUID(link.PlanID))
+		// Only full web-presentation links transition plan status from 'ready' to 'sent'.
+		if link.AllowsFullPlan() {
+			_, _ = tx.Exec(ctx, `
+				UPDATE tp_plans
+				SET status = 'sent', updated_at = now()
+				WHERE workspace_id = $1 AND id = $2 AND status = 'ready'
+			`, toUUID(link.ClinicID), toUUID(link.PlanID))
+		}
 
 		return nil
 	})
@@ -70,14 +74,14 @@ func (s *Store) GetLink(ctx context.Context, clinicID, linkID id.ID) (domain.Lin
 		var (
 			idUUID, wsUUID, plUUID              pgtype.UUID
 			tokenHash                           []byte
-			tokenPrefix                         string
+			tokenPrefix, scope                  string
 			expiresAt, createdAt, updatedAt     time.Time
 			revokedAt, lastViewedAt, acceptedAt *time.Time
 			viewsCount                          int
 			acceptedSig, acceptedIP             string
 		)
 		row := tx.QueryRow(ctx, `
-			SELECT id, workspace_id, plan_id, token_hash, token_prefix,
+			SELECT id, workspace_id, plan_id, token_hash, token_prefix, scope,
 			       expires_at, revoked_at, views_count, last_viewed_at,
 			       accepted_at, accepted_signature, accepted_ip,
 			       created_at, updated_at
@@ -86,7 +90,7 @@ func (s *Store) GetLink(ctx context.Context, clinicID, linkID id.ID) (domain.Lin
 		`, toUUID(clinicID), toUUID(linkID))
 
 		err := row.Scan(
-			&idUUID, &wsUUID, &plUUID, &tokenHash, &tokenPrefix,
+			&idUUID, &wsUUID, &plUUID, &tokenHash, &tokenPrefix, &scope,
 			&expiresAt, &revokedAt, &viewsCount, &lastViewedAt,
 			&acceptedAt, &acceptedSig, &acceptedIP,
 			&createdAt, &updatedAt,
@@ -104,6 +108,7 @@ func (s *Store) GetLink(ctx context.Context, clinicID, linkID id.ID) (domain.Lin
 			PlanID:            fromUUID(plUUID),
 			TokenHash:         tokenHash,
 			TokenPrefix:       tokenPrefix,
+			Scope:             domain.ParseLinkScope(scope),
 			ExpiresAt:         expiresAt,
 			RevokedAt:         revokedAt,
 			ViewsCount:        viewsCount,
@@ -126,7 +131,7 @@ func (s *Store) ListLinks(ctx context.Context, clinicID, planID id.ID) ([]domain
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT id, workspace_id, plan_id, token_hash, token_prefix,
+			SELECT id, workspace_id, plan_id, token_hash, token_prefix, scope,
 			       expires_at, revoked_at, views_count, last_viewed_at,
 			       accepted_at, accepted_signature, accepted_ip,
 			       created_at, updated_at
@@ -143,14 +148,14 @@ func (s *Store) ListLinks(ctx context.Context, clinicID, planID id.ID) ([]domain
 			var (
 				idUUID, wsUUID, plUUID              pgtype.UUID
 				tokenHash                           []byte
-				tokenPrefix                         string
+				tokenPrefix, scope                  string
 				expiresAt, createdAt, updatedAt     time.Time
 				revokedAt, lastViewedAt, acceptedAt *time.Time
 				viewsCount                          int
 				acceptedSig, acceptedIP             string
 			)
 			if err := rows.Scan(
-				&idUUID, &wsUUID, &plUUID, &tokenHash, &tokenPrefix,
+				&idUUID, &wsUUID, &plUUID, &tokenHash, &tokenPrefix, &scope,
 				&expiresAt, &revokedAt, &viewsCount, &lastViewedAt,
 				&acceptedAt, &acceptedSig, &acceptedIP,
 				&createdAt, &updatedAt,
@@ -163,6 +168,7 @@ func (s *Store) ListLinks(ctx context.Context, clinicID, planID id.ID) ([]domain
 				PlanID:            fromUUID(plUUID),
 				TokenHash:         tokenHash,
 				TokenPrefix:       tokenPrefix,
+				Scope:             domain.ParseLinkScope(scope),
 				ExpiresAt:         expiresAt,
 				RevokedAt:         revokedAt,
 				ViewsCount:        viewsCount,
@@ -203,6 +209,7 @@ func (s *Store) RevokeLink(ctx context.Context, clinicID, linkID id.ID) error {
 func (s *Store) ResolveToken(ctx context.Context, tokenHash []byte) (domain.Link, error) {
 	var (
 		idUUID, wsUUID, plUUID pgtype.UUID
+		scope                  string
 		expiresAt              time.Time
 		revokedAt              *time.Time
 		viewsCount             int
@@ -212,13 +219,13 @@ func (s *Store) ResolveToken(ctx context.Context, tokenHash []byte) (domain.Link
 	)
 
 	row := s.pool.QueryRow(ctx, `
-		SELECT link_id, workspace_id, plan_id, expires_at, revoked_at,
+		SELECT link_id, workspace_id, plan_id, scope, expires_at, revoked_at,
 		       views_count, last_viewed_at, accepted_at, accepted_signature
 		FROM share_resolve_token($1)
 	`, tokenHash)
 
 	err := row.Scan(
-		&idUUID, &wsUUID, &plUUID, &expiresAt, &revokedAt,
+		&idUUID, &wsUUID, &plUUID, &scope, &expiresAt, &revokedAt,
 		&viewsCount, &lastViewedAt, &acceptedAt, &acceptedSig,
 	)
 	if err != nil {
@@ -233,6 +240,7 @@ func (s *Store) ResolveToken(ctx context.Context, tokenHash []byte) (domain.Link
 		ClinicID:          fromUUID(wsUUID),
 		PlanID:            fromUUID(plUUID),
 		TokenHash:         tokenHash,
+		Scope:             domain.ParseLinkScope(scope),
 		ExpiresAt:         expiresAt,
 		RevokedAt:         revokedAt,
 		ViewsCount:        viewsCount,

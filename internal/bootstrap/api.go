@@ -38,6 +38,7 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/httpx"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres"
 	shareapp "github.com/treatment-plus/treatment-plus-be/internal/share/app"
+	sharedomain "github.com/treatment-plus/treatment-plus-be/internal/share/domain"
 	sharehttp "github.com/treatment-plus/treatment-plus-be/internal/share/http"
 	sharepg "github.com/treatment-plus/treatment-plus-be/internal/share/pg"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/clock"
@@ -274,6 +275,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		&sharePDFAdapter{svc: outputSvc},
 		cfg.App.URL,
 	)
+	outputSvc.WithSimulationURLResolver(&pdfSimulationURLAdapter{shareSvc: shareSvc})
 
 	planSvc.WithSubscription(&planSubAdapter{svc: subSvc})
 	planSvc.WithMedia(&planMediaAdapter{svc: mediaSvc})
@@ -630,6 +632,18 @@ func (a *sharePDFAdapter) GetPlanPDF(ctx context.Context, clinicID, planID id.ID
 		return nil, err
 	}
 	return doc.Bytes, nil
+}
+
+type pdfSimulationURLAdapter struct {
+	shareSvc *shareapp.Service
+}
+
+func (a *pdfSimulationURLAdapter) ResolveSimulationURL(ctx context.Context, clinicID, planID id.ID) (string, error) {
+	res, err := a.shareSvc.CreateShareLinkWithScope(ctx, clinicID, planID, 0, sharedomain.ScopeVizOnly)
+	if err != nil {
+		return "", err
+	}
+	return res.PublicURL, nil
 }
 
 type clinicSubAdapter struct {

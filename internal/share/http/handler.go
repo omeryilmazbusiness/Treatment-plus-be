@@ -50,7 +50,8 @@ func (h *Handler) Register(r chi.Router) {
 }
 
 type createShareRequest struct {
-	TTLHours int `json:"ttl_hours,omitempty"`
+	TTLHours int    `json:"ttl_hours,omitempty"`
+	Scope    string `json:"scope,omitempty"`
 }
 
 func (h *Handler) createShareLink(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +74,8 @@ func (h *Handler) createShareLink(w http.ResponseWriter, r *http.Request) {
 		ttl = time.Duration(req.TTLHours) * time.Hour
 	}
 
-	res, err := h.svc.CreateShareLink(r.Context(), clinicID, planID, ttl)
+	scope := domain.ParseLinkScope(req.Scope)
+	res, err := h.svc.CreateShareLinkWithScope(r.Context(), clinicID, planID, ttl, scope)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

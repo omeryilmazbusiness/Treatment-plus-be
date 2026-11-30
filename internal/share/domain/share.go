@@ -9,12 +9,29 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
 
+type LinkScope string
+
+const (
+	ScopeFull    LinkScope = "full"
+	ScopeVizOnly LinkScope = "viz_only"
+)
+
+func ParseLinkScope(raw string) LinkScope {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case string(ScopeVizOnly), "viz", "3d", "simulation":
+		return ScopeVizOnly
+	default:
+		return ScopeFull
+	}
+}
+
 type Link struct {
 	ID                id.ID      `json:"id"`
 	ClinicID          id.ID      `json:"clinic_id"`
 	PlanID            id.ID      `json:"plan_id"`
 	TokenHash         []byte     `json:"-"`
 	TokenPrefix       string     `json:"token_prefix"`
+	Scope             LinkScope  `json:"scope"`
 	ExpiresAt         time.Time  `json:"expires_at"`
 	RevokedAt         *time.Time `json:"revoked_at,omitempty"`
 	ViewsCount        int        `json:"views_count"`
@@ -24,6 +41,21 @@ type Link struct {
 	AcceptedIP        string     `json:"accepted_ip,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+func (l Link) NormalizedScope() LinkScope {
+	if l.Scope == ScopeVizOnly {
+		return ScopeVizOnly
+	}
+	return ScopeFull
+}
+
+func (l Link) AllowsFullPlan() bool {
+	return l.NormalizedScope() == ScopeFull
+}
+
+func (l Link) IsVizOnly() bool {
+	return l.NormalizedScope() == ScopeVizOnly
 }
 
 func (l Link) IsActive(now time.Time) bool {

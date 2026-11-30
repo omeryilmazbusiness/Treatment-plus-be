@@ -606,7 +606,7 @@ func (d *doc) pageUltimate() {
 	label := firstNonEmpty(d.copy.WatchNow, "ŞİMDİ İZLE")
 	simURL := strings.TrimSpace(d.snap.SimulationURL)
 	if simURL == "" {
-		simURL = "/p/demo-preview?viz=1"
+		simURL = "/viz/demo-preview"
 	}
 	d.pdf.CellFormat(btnW, 8, label, "", 0, "C", false, 0, simURL)
 	d.pdf.LinkString(btnX, btnY, btnW, btnH, simURL)

@@ -16,6 +16,7 @@ type Service struct {
 	render PDFRenderer
 	assets AssetResolver
 	docs   DocumentStore
+	simURL SimulationURLResolver
 	award  []byte
 	now    func() time.Time
 }
@@ -29,6 +30,11 @@ func NewService(plans PlanReader, render PDFRenderer, assets AssetResolver, docs
 		award:  award,
 		now:    func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (s *Service) WithSimulationURLResolver(r SimulationURLResolver) *Service {
+	s.simURL = r
+	return s
 }
 
 func (s *Service) Generate(ctx context.Context, workspaceID, planID id.ID) (domain.Document, error) {
@@ -49,6 +55,11 @@ func (s *Service) Generate(ctx context.Context, workspaceID, planID id.ID) (doma
 	}
 	if strings.TrimSpace(snap.PlanID) == "" {
 		return domain.Document{}, errx.New("plan_not_ready", "plan must be ready before PDF generate", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(snap.SimulationURL) == "" && s.simURL != nil {
+		if u, err := s.simURL.ResolveSimulationURL(ctx, workspaceID, planID); err == nil && strings.TrimSpace(u) != "" {
+			snap.SimulationURL = strings.TrimSpace(u)
+		}
 	}
 
 	images := Images{Award: s.award}

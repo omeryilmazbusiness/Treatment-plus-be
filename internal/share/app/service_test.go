@@ -152,3 +152,59 @@ func TestService_ShareFlow(t *testing.T) {
 		t.Fatal("expected error for revoked token, got nil")
 	}
 }
+
+func TestService_VizOnlyScopeRestriction(t *testing.T) {
+	ctx := context.Background()
+	store := mem.New()
+	clinicID := id.New()
+	planID := id.New()
+
+	plans := &fakePlanReader{plan: app.SharedPlanData{ID: planID, ClinicID: clinicID, PatientName: "Ali"}}
+	clinics := &fakeClinicReader{clinic: app.SharedClinicData{Name: "Test Clinic"}}
+	svc := app.NewService(store, plans, clinics, &fakeVizReader{}, &fakePDFReader{}, "https://app.example.com")
+
+	res, err := svc.CreateShareLinkWithScope(ctx, clinicID, planID, 24*time.Hour, domain.ScopeVizOnly)
+	if err != nil {
+		t.Fatalf("create viz_only share link: %v", err)
+	}
+	if res.Link.Scope != domain.ScopeVizOnly {
+		t.Fatalf("expected scope viz_only, got %s", res.Link.Scope)
+	}
+	if res.PublicURL != "https://app.example.com/viz/"+res.Token {
+		t.Fatalf("expected /viz/ public url, got %s", res.PublicURL)
+	}
+
+	// 3D viz playlist MUST succeed
+	pl, err := svc.GetVizForToken(ctx, res.Token)
+	if err != nil {
+		t.Fatalf("expected GetVizForToken to succeed for viz_only token: %v", err)
+	}
+	if len(pl.Clips) != 1 {
+		t.Fatalf("expected 1 viz clip, got %d", len(pl.Clips))
+	}
+
+	// viz_played telemetry MUST succeed
+	if err := svc.RecordEvent(ctx, res.Token, domain.EventVizPlayed, nil); err != nil {
+		t.Fatalf("expected viz_played event to succeed for viz_only token: %v", err)
+	}
+
+	// Full web presentation MUST be forbidden
+	if _, err := svc.GetUltimatePlan(ctx, res.Token); err == nil {
+		t.Fatalf("expected GetUltimatePlan to be forbidden for viz_only token")
+	}
+
+	// Public PDF download MUST be forbidden
+	if _, err := svc.GetPDFForToken(ctx, res.Token); err == nil {
+		t.Fatalf("expected GetPDFForToken to be forbidden for viz_only token")
+	}
+
+	// Plan acceptance MUST be forbidden
+	if err := svc.AcceptPlan(ctx, res.Token, "Ali", "127.0.0.1"); err == nil {
+		t.Fatalf("expected AcceptPlan to be forbidden for viz_only token")
+	}
+
+	// Non-viz telemetry MUST be forbidden
+	if err := svc.RecordEvent(ctx, res.Token, domain.EventOpened, nil); err == nil {
+		t.Fatalf("expected EventOpened to be forbidden for viz_only token")
+	}
+}

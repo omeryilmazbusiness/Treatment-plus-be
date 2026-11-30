@@ -31,6 +31,9 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 	if raw != "" && raw != link.ClinicID.String() {
 		return errx.ErrForbidden
 	}
+	if link.Scope == "" {
+		link.Scope = domain.ScopeFull
+	}
 	s.links[link.ID] = link
 	return nil
 }
@@ -114,6 +117,9 @@ func (s *Store) RecordEvent(ctx context.Context, tokenHash []byte, eventID id.ID
 			if l.IsRevoked() || l.IsExpired(now) {
 				return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
 			}
+			if !l.AllowsFullPlan() && kind != domain.EventVizPlayed {
+				return errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
+			}
 			s.events = append(s.events, domain.Event{
 				ID:        eventID,
 				ClinicID:  l.ClinicID,
@@ -136,6 +142,9 @@ func (s *Store) AcceptPlan(ctx context.Context, tokenHash []byte, signature, ip 
 			now := time.Now().UTC()
 			if l.IsRevoked() || l.IsExpired(now) {
 				return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
+			}
+			if !l.AllowsFullPlan() {
+				return errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
 			}
 			l.AcceptedAt = &now
 			l.AcceptedSignature = signature

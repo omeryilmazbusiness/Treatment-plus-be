@@ -52,11 +52,18 @@ type ShareResult struct {
 }
 
 func (s *Service) CreateShareLink(ctx context.Context, clinicID, planID id.ID, ttl time.Duration) (ShareResult, error) {
+	return s.CreateShareLinkWithScope(ctx, clinicID, planID, ttl, domain.ScopeFull)
+}
+
+func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID id.ID, ttl time.Duration, scope domain.LinkScope) (ShareResult, error) {
 	if clinicID.IsZero() || planID.IsZero() {
 		return ShareResult{}, errx.New("invalid_id", "clinic and plan id are required", errx.ErrInvalid)
 	}
 	if ttl <= 0 {
 		ttl = 30 * 24 * time.Hour // Default 30 days
+	}
+	if scope != domain.ScopeVizOnly {
+		scope = domain.ScopeFull
 	}
 
 	rawBytes := make([]byte, 24)
@@ -77,6 +84,7 @@ func (s *Service) CreateShareLink(ctx context.Context, clinicID, planID id.ID, t
 		PlanID:      planID,
 		TokenHash:   tokenHash,
 		TokenPrefix: prefix,
+		Scope:       scope,
 		ExpiresAt:   now.Add(ttl),
 		CreatedAt:   now,
 		UpdatedAt:   now,
@@ -87,6 +95,9 @@ func (s *Service) CreateShareLink(ctx context.Context, clinicID, planID id.ID, t
 	}
 
 	publicURL := fmt.Sprintf("%s/p/%s", s.baseURL, rawToken)
+	if scope == domain.ScopeVizOnly {
+		publicURL = fmt.Sprintf("%s/viz/%s", s.baseURL, rawToken)
+	}
 	return ShareResult{
 		Link:      link,
 		Token:     rawToken,
@@ -131,6 +142,9 @@ func (s *Service) GetUltimatePlan(ctx context.Context, rawToken string) (Ultimat
 	link, err := s.store.ResolveToken(ctx, hash)
 	if err != nil {
 		return UltimatePlanDTO{}, err
+	}
+	if !link.AllowsFullPlan() {
+		return UltimatePlanDTO{}, errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
 	}
 
 	// Downstream readers (plans, clinics, viz, pdf) query tenant-isolated tables
@@ -248,6 +262,9 @@ func (s *Service) GetPDFForToken(ctx context.Context, rawToken string) ([]byte, 
 	link, err := s.store.ResolveToken(ctx, hash)
 	if err != nil {
 		return nil, err
+	}
+	if !link.AllowsFullPlan() {
+		return nil, errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
 	}
 	ctx = ctxkey.WithClinicID(ctx, link.ClinicID.String())
 	if s.pdf == nil {
