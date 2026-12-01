@@ -32,7 +32,7 @@ func (s *Store) ListPatients(ctx context.Context, wsID id.ID) ([]domain.Patient,
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT id, workspace_id, name, contact_encrypted, created_at, updated_at
+			SELECT id, workspace_id, name, contact_encrypted, country, created_at, updated_at
 			FROM tp_patients
 			WHERE workspace_id = $1
 			ORDER BY name ASC
@@ -45,7 +45,7 @@ func (s *Store) ListPatients(ctx context.Context, wsID id.ID) ([]domain.Patient,
 		for rows.Next() {
 			var p domain.Patient
 			var pID, wsUUID pgtype.UUID
-			if err := rows.Scan(&pID, &wsUUID, &p.Name, &p.Contact, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			if err := rows.Scan(&pID, &wsUUID, &p.Name, &p.Contact, &p.Country, &p.CreatedAt, &p.UpdatedAt); err != nil {
 				return err
 			}
 			p.ID = fromUUID(pID)
@@ -65,11 +65,11 @@ func (s *Store) GetPatient(ctx context.Context, wsID id.ID, patientID id.ID) (do
 		}
 		var pID, wsUUID pgtype.UUID
 		row := tx.QueryRow(ctx, `
-			SELECT id, workspace_id, name, contact_encrypted, created_at, updated_at
+			SELECT id, workspace_id, name, contact_encrypted, country, created_at, updated_at
 			FROM tp_patients
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(patientID))
-		if err := row.Scan(&pID, &wsUUID, &out.Name, &out.Contact, &out.CreatedAt, &out.UpdatedAt); err != nil {
+		if err := row.Scan(&pID, &wsUUID, &out.Name, &out.Contact, &out.Country, &out.CreatedAt, &out.UpdatedAt); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errx.ErrNotFound
 			}
@@ -88,13 +88,14 @@ func (s *Store) SavePatient(ctx context.Context, p domain.Patient, encryptedCont
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO tp_patients (id, workspace_id, name, contact_encrypted)
-			VALUES ($1, $2, $3, $4)
+			INSERT INTO tp_patients (id, workspace_id, name, contact_encrypted, country)
+			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name,
 				contact_encrypted = EXCLUDED.contact_encrypted,
+				country = EXCLUDED.country,
 				updated_at = now()
-		`, toUUID(p.ID), toUUID(p.WorkspaceID), p.Name, encryptedContact)
+		`, toUUID(p.ID), toUUID(p.WorkspaceID), p.Name, encryptedContact, p.Country)
 		if err != nil {
 			return err
 		}
@@ -118,7 +119,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			       p.welcome_letter, p.video_url, p.before_after_case_ids,
 			       p.totals_subtotal, p.totals_discount, p.totals_grand,
 			       p.snapshot_json, p.created_at, p.updated_at,
-			       pat.name, pat.contact_encrypted
+			       pat.name, pat.contact_encrypted, pat.country
 			FROM tp_plans p
 			LEFT JOIN tp_patients pat ON pat.id = p.patient_id
 			WHERE p.workspace_id = $1
@@ -138,7 +139,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			var diagJSON []byte
 			var sitJSON []byte
 			var snapJSON []byte
-			var patName, patContact *string
+			var patName, patContact, patCountry *string
 
 			if err := rows.Scan(
 				&pID, &wsUUID, &patID, &pl.Title, &kind, &status, &curr,
@@ -146,7 +147,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				&welcomeLetter, &videoURL, &baCaseIDs,
 				&pl.TotalsSubtotal, &pl.TotalsDiscount, &pl.TotalsGrand,
 				&snapJSON, &pl.CreatedAt, &pl.UpdatedAt,
-				&patName, &patContact,
+				&patName, &patContact, &patCountry,
 			); err != nil {
 				return err
 			}
@@ -172,15 +173,19 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				_ = json.Unmarshal(snapJSON, &pl.SnapshotJSON)
 			}
 			if patName != nil {
-				var contactStr string
+				var contactStr, countryStr string
 				if patContact != nil {
 					contactStr = *patContact
+				}
+				if patCountry != nil {
+					countryStr = *patCountry
 				}
 				pl.Patient = &domain.Patient{
 					ID:          pl.PatientID,
 					WorkspaceID: pl.WorkspaceID,
 					Name:        *patName,
 					Contact:     contactStr,
+					Country:     countryStr,
 				}
 			}
 			out = append(out, pl)

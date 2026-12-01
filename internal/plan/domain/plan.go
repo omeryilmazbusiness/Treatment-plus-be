@@ -39,6 +39,7 @@ type Patient struct {
 	WorkspaceID id.ID     `json:"workspace_id"`
 	Name        string    `json:"name"`
 	Contact     string    `json:"contact"` // Decrypted representation in domain
+	Country     string    `json:"country"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }

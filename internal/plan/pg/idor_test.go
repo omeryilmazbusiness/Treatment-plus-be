@@ -153,7 +153,7 @@ func TestPlan_FullLifecycleAndTenantIsolation(t *testing.T) {
 	}
 
 	// 2. Workspace A creates patient (name, contact encrypted)
-	patA, err := planSvc.CreatePatient(ctxA, wsAID, "Mehmet Öz", "+90 555 987 6543")
+	patA, err := planSvc.CreatePatient(ctxA, wsAID, "Mehmet Öz", "+90 555 987 6543", "Türkiye")
 	if err != nil {
 		t.Fatalf("create patient: %v", err)
 	}

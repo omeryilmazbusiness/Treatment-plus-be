@@ -111,7 +111,7 @@ func (s *Service) GetPatient(ctx context.Context, wsID id.ID, patID id.ID) (doma
 	return p, nil
 }
 
-func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact string) (domain.Patient, error) {
+func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact, country string) (domain.Patient, error) {
 	if wsID.IsZero() {
 		return domain.Patient{}, errx.New("invalid_workspace_id", "workspace id is required", errx.ErrInvalid)
 	}
@@ -120,6 +120,7 @@ func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact s
 		WorkspaceID: wsID,
 		Name:        strings.TrimSpace(name),
 		Contact:     strings.TrimSpace(contact),
+		Country:     strings.TrimSpace(country),
 	}
 	if err := p.Validate(); err != nil {
 		return domain.Patient{}, err
@@ -140,7 +141,7 @@ func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact s
 	return p, nil
 }
 
-func (s *Service) UpdatePatient(ctx context.Context, wsID id.ID, patID id.ID, name, contact *string) (domain.Patient, error) {
+func (s *Service) UpdatePatient(ctx context.Context, wsID id.ID, patID id.ID, name, contact, country *string) (domain.Patient, error) {
 	current, err := s.GetPatient(ctx, wsID, patID)
 	if err != nil {
 		return domain.Patient{}, err
@@ -150,6 +151,9 @@ func (s *Service) UpdatePatient(ctx context.Context, wsID id.ID, patID id.ID, na
 	}
 	if contact != nil {
 		current.Contact = strings.TrimSpace(*contact)
+	}
+	if country != nil {
+		current.Country = strings.TrimSpace(*country)
 	}
 	if err := current.Validate(); err != nil {
 		return domain.Patient{}, err
@@ -766,6 +770,7 @@ func (s *Service) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) (do
 type ClassicPatientInput struct {
 	Name    string
 	Contact string
+	Country string
 }
 
 type ClassicPlanInput struct {
@@ -807,7 +812,7 @@ func (s *Service) CreateClassic(ctx context.Context, wsID id.ID, input ClassicPl
 	if wsID.IsZero() {
 		return domain.Plan{}, errx.New("invalid_workspace_id", "workspace id is required", errx.ErrInvalid)
 	}
-	patient, err := s.CreatePatient(ctx, wsID, input.Patient.Name, input.Patient.Contact)
+	patient, err := s.CreatePatient(ctx, wsID, input.Patient.Name, input.Patient.Contact, input.Patient.Country)
 	if err != nil {
 		return domain.Plan{}, err
 	}
@@ -890,7 +895,7 @@ func (s *Service) CreateUltimate(ctx context.Context, wsID id.ID, input Ultimate
 	if wsID.IsZero() {
 		return domain.Plan{}, errx.New("invalid_workspace_id", "workspace id is required", errx.ErrInvalid)
 	}
-	patient, err := s.CreatePatient(ctx, wsID, input.Patient.Name, input.Patient.Contact)
+	patient, err := s.CreatePatient(ctx, wsID, input.Patient.Name, input.Patient.Contact, input.Patient.Country)
 	if err != nil {
 		return domain.Plan{}, err
 	}

@@ -94,7 +94,7 @@ func TestSharePG_LifecycleIDORAndTelemetry(t *testing.T) {
 	ctxA := ctxkey.WithClinicID(ctx, clinicA.String())
 	ctxB := ctxkey.WithClinicID(ctx, clinicB.String())
 
-	patA, err := planSvc.CreatePatient(ctxA, clinicA, "Patient A", "+447700900000")
+	patA, err := planSvc.CreatePatient(ctxA, clinicA, "Patient A", "+447700900000", "Birleşik Krallık")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,6 +81,7 @@ func (h *Handler) listPatients(w http.ResponseWriter, r *http.Request) {
 type createPatientRequest struct {
 	Name    string `json:"name"`
 	Contact string `json:"contact"`
+	Country string `json:"country"`
 }
 
 func (h *Handler) createPatient(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +95,7 @@ func (h *Handler) createPatient(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	p, err := h.svc.CreatePatient(r.Context(), wsID, req.Name, req.Contact)
+	p, err := h.svc.CreatePatient(r.Context(), wsID, req.Name, req.Contact, req.Country)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -124,6 +125,7 @@ func (h *Handler) getPatient(w http.ResponseWriter, r *http.Request) {
 type patchPatientRequest struct {
 	Name    *string `json:"name"`
 	Contact *string `json:"contact"`
+	Country *string `json:"country"`
 }
 
 func (h *Handler) patchPatient(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +144,7 @@ func (h *Handler) patchPatient(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	p, err := h.svc.UpdatePatient(r.Context(), wsID, patID, req.Name, req.Contact)
+	p, err := h.svc.UpdatePatient(r.Context(), wsID, patID, req.Name, req.Contact, req.Country)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -205,7 +207,7 @@ func (h *Handler) createClassic(w http.ResponseWriter, r *http.Request) {
 	pl, err := h.svc.CreateClassic(r.Context(), wsID, app.ClassicPlanInput{
 		Palette:   req.Palette,
 		Locale:    req.Locale,
-		Patient:   app.ClassicPatientInput{Name: req.Patient.Name, Contact: req.Patient.Contact},
+		Patient:   app.ClassicPatientInput{Name: req.Patient.Name, Contact: req.Patient.Contact, Country: req.Patient.Country},
 		Title:     req.Title,
 		Diagnoses: req.Diagnoses,
 		Situation: req.Situation,
@@ -263,7 +265,7 @@ func (h *Handler) createUltimate(w http.ResponseWriter, r *http.Request) {
 	pl, err := h.svc.CreateUltimate(r.Context(), wsID, app.UltimatePlanInput{
 		Palette:            req.Palette,
 		Locale:             req.Locale,
-		Patient:            app.ClassicPatientInput{Name: req.Patient.Name, Contact: req.Patient.Contact},
+		Patient:            app.ClassicPatientInput{Name: req.Patient.Name, Contact: req.Patient.Contact, Country: req.Patient.Country},
 		Title:              req.Title,
 		WelcomeLetter:      req.WelcomeLetter,
 		VideoURL:           req.VideoURL,

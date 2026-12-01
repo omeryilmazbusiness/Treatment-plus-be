@@ -330,13 +330,13 @@ func TestService_PatientManagement(t *testing.T) {
 	wsID := id.New()
 
 	// 1. Validation error on empty name
-	_, err := svc.CreatePatient(ctx, wsID, "   ", "555-1234")
+	_, err := svc.CreatePatient(ctx, wsID, "   ", "555-1234", "")
 	if err == nil || !errors.Is(err, errx.ErrInvalid) {
 		t.Fatalf("expected ErrInvalid for empty patient name, got %v", err)
 	}
 
 	// 2. Successful creation with contact encryption
-	p, err := svc.CreatePatient(ctx, wsID, "  Fatma Hanım  ", "0555 123 4567")
+	p, err := svc.CreatePatient(ctx, wsID, "  Fatma Hanım  ", "0555 123 4567", "Türkiye")
 	if err != nil {
 		t.Fatalf("unexpected error creating patient: %v", err)
 	}
@@ -345,6 +345,9 @@ func TestService_PatientManagement(t *testing.T) {
 	}
 	if p.Contact != "0555 123 4567" {
 		t.Errorf("expected plaintext in domain output, got %q", p.Contact)
+	}
+	if p.Country != "Türkiye" {
+		t.Errorf("expected country 'Türkiye', got %q", p.Country)
 	}
 	// Verify stored contact is encrypted
 	if patStore.contacts[p.ID] != "enc:0555 123 4567" {
@@ -361,11 +364,11 @@ func TestService_PatientManagement(t *testing.T) {
 	}
 
 	// 4. UpdatePatient
-	updated, err := svc.UpdatePatient(ctx, wsID, p.ID, ptr("Fatma Kaya"), ptr("0555 999 8888"))
+	updated, err := svc.UpdatePatient(ctx, wsID, p.ID, ptr("Fatma Kaya"), ptr("0555 999 8888"), ptr("Almanya"))
 	if err != nil {
 		t.Fatalf("unexpected error updating patient: %v", err)
 	}
-	if updated.Name != "Fatma Kaya" || updated.Contact != "0555 999 8888" {
+	if updated.Name != "Fatma Kaya" || updated.Contact != "0555 999 8888" || updated.Country != "Almanya" {
 		t.Errorf("updated patient mismatch: %+v", updated)
 	}
 
@@ -398,7 +401,7 @@ func TestService_CreatePlan_ValidationAndDefaults(t *testing.T) {
 	}
 
 	// Create valid patient first
-	pat, err := svc.CreatePatient(ctx, wsID, "Ali Veli", "555-1111")
+	pat, err := svc.CreatePatient(ctx, wsID, "Ali Veli", "555-1111", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +433,7 @@ func TestService_PlanModification_DraftVersusLocked(t *testing.T) {
 	ctx := context.Background()
 	wsID := id.New()
 
-	pat, _ := svc.CreatePatient(ctx, wsID, "Test Patient", "555")
+	pat, _ := svc.CreatePatient(ctx, wsID, "Test Patient", "555", "")
 	plan, err := svc.CreatePlan(ctx, wsID, app.CreatePlanInput{
 		PatientID: pat.ID,
 		Title:     "Draft Plan",
@@ -533,7 +536,7 @@ func TestService_PutItems_CatalogLookupAndTotals(t *testing.T) {
 		price: 2500000, // 25,000.00 TL
 	}
 
-	pat, _ := svc.CreatePatient(ctx, wsID, "İmplant Hastası", "555")
+	pat, _ := svc.CreatePatient(ctx, wsID, "İmplant Hastası", "555", "")
 	plan, _ := svc.CreatePlan(ctx, wsID, app.CreatePlanInput{PatientID: pat.ID})
 
 	// Put item referring to catalog treatment without providing name or price
@@ -688,7 +691,7 @@ func TestService_InlineXrayDataURLUploadedToMedia(t *testing.T) {
 
 	ctx := context.Background()
 	wsID := id.New()
-	patient, err := svc.CreatePatient(ctx, wsID, "Ayşe Yılmaz", "0555 111 2233")
+	patient, err := svc.CreatePatient(ctx, wsID, "Ayşe Yılmaz", "0555 111 2233", "")
 	if err != nil {
 		t.Fatalf("CreatePatient failed: %v", err)
 	}

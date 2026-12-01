@@ -1,0 +1,2 @@
+ALTER TABLE tp_patients
+    ADD COLUMN IF NOT EXISTS country text NOT NULL DEFAULT '';
