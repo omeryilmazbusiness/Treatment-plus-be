@@ -14,6 +14,10 @@ type Copy struct {
 	SituationLead   string
 	FindingsTitle   string
 	VisitTitle      string
+	VisitDate       string
+	VisitNotes      string
+	SummaryTitle    string
+	DiscountsTitle  string
 	Healing         string
 	EducationTitle  string
 	EducationBody   string
@@ -84,6 +88,10 @@ func CopyFor(locale string) Copy {
 			SituationLead:   "Panoramic overview and FDI chart.",
 			FindingsTitle:   "Tooth-by-tooth",
 			VisitTitle:      "Visit",
+			VisitDate:       "Date",
+			VisitNotes:      "Visit Notes",
+			SummaryTitle:    "Total Summary & Discounts",
+			DiscountsTitle:  "Discounts",
 			Healing:         "Healing",
 			EducationTitle:  "Your treatment",
 			EducationBody:   "Each visit is sequenced so hard and soft tissues can heal before the next phase. Materials and techniques are selected for longevity and a natural result.",
@@ -141,6 +149,10 @@ func CopyFor(locale string) Copy {
 		SituationLead:   "Panoramik görünüm ve FDI şeması.",
 		FindingsTitle:   "Diş diş değerlendirme",
 		VisitTitle:      "Seans",
+		VisitDate:       "Tarih",
+		VisitNotes:      "Seans Notu",
+		SummaryTitle:    "Genel Toplam & İndirimler",
+		DiscountsTitle:  "İndirimler",
 		Healing:         "İyileşme",
 		EducationTitle:  "Tedaviniz",
 		EducationBody:   "Seanslar, bir sonraki evreden önce dokuların iyileşmesi için sıralanır. Malzeme ve teknikler uzun ömür ve doğal görünüm için seçilir.",

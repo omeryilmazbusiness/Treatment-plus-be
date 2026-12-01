@@ -39,6 +39,7 @@ type SharedVisit struct {
 	OrderNum    int          `json:"order_num"`
 	Title       string       `json:"title"`
 	PhaseLabel  string       `json:"phase_label,omitempty"`
+	VisitDate   string       `json:"visit_date,omitempty"`
 	HealingNote string       `json:"healing_note,omitempty"`
 	ChartTeeth  []string     `json:"chart_teeth,omitempty"`
 	Items       []SharedItem `json:"items,omitempty"`

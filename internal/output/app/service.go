@@ -76,8 +76,8 @@ func (s *Service) Generate(ctx context.Context, workspaceID, planID id.ID) (doma
 	if err != nil {
 		return domain.Document{}, err
 	}
-	if pages != 22 {
-		return domain.Document{}, errx.New("pdf_page_count", "classic booklet must be 22 pages", errx.ErrInvalid)
+	if pages < 1 {
+		return domain.Document{}, errx.New("pdf_page_count", "classic booklet must have at least 1 page", errx.ErrInvalid)
 	}
 	if len(raw) < 5 || string(raw[:4]) != "%PDF" {
 		return domain.Document{}, errx.New("pdf_invalid", "renderer did not produce a PDF", errx.ErrInvalid)

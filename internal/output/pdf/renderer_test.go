@@ -54,12 +54,12 @@ func sampleSnapshot() domain.Snapshot {
 	}
 }
 
-func TestClassicRenderer_22PagesAndPDFHeader(t *testing.T) {
+func TestClassicRenderer_23PagesAndPDFHeader(t *testing.T) {
 	raw, pages, err := pdf.NewRenderer().Render(context.Background(), sampleSnapshot(), app.Images{Award: pdf.AwardJPEG(), Doctor: pdf.AwardJPEG()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 22 {
+	if pages != 23 {
 		t.Fatalf("pages %d", pages)
 	}
 	if !bytes.HasPrefix(raw, []byte("%PDF")) {
@@ -73,6 +73,56 @@ func TestClassicRenderer_22PagesAndPDFHeader(t *testing.T) {
 	}
 }
 
+func TestClassicRenderer_SingleVisitHasOneCombinedSummaryPage(t *testing.T) {
+	snap := sampleSnapshot()
+	snap.Visits = []domain.Visit{
+		{Title: "1. Seans", VisitDate: "2026-12-15", HealingNote: "Tek seans notu", ChartTeeth: []string{"16"}},
+	}
+	snap.Items = []domain.Item{
+		{VisitTitle: "1. Seans", TreatmentName: "İmplant", Teeth: []string{"16"}, Quantity: 1, UnitPrice: 120000, LineTotal: 120000},
+	}
+	snap.Discounts = []domain.Discount{{Label: "Nakit İndirimi", Amount: 20000}}
+	snap.Totals = domain.Totals{Subtotal: 120000, Discount: 20000, Grand: 100000}
+
+	raw, pages, err := pdf.NewRenderer().Render(context.Background(), snap, app.Images{Award: pdf.AwardJPEG()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pages != 21 {
+		t.Fatalf("expected 21 pages for single-visit plan, got %d", pages)
+	}
+	if !bytes.HasPrefix(raw, []byte("%PDF")) {
+		t.Fatalf("invalid PDF header")
+	}
+}
+
+func TestClassicRenderer_ThreeVisitsPlusGrandTotalPage(t *testing.T) {
+	snap := sampleSnapshot()
+	snap.Visits = []domain.Visit{
+		{Title: "1. Seans", VisitDate: "2026-12-01", HealingNote: "1. seans notu", ChartTeeth: []string{"16"}},
+		{Title: "2. Seans", VisitDate: "2026-12-10", HealingNote: "2. seans notu", ChartTeeth: []string{"21"}},
+		{Title: "3. Seans", VisitDate: "2026-12-20", HealingNote: "3. seans notu", ChartTeeth: []string{"36"}},
+	}
+	snap.Items = []domain.Item{
+		{VisitTitle: "1. Seans", TreatmentName: "İmplant", Teeth: []string{"16"}, Quantity: 1, UnitPrice: 100000, LineTotal: 100000},
+		{VisitTitle: "2. Seans", TreatmentName: "Zirkonyum", Teeth: []string{"21"}, Quantity: 1, UnitPrice: 50000, LineTotal: 50000},
+		{VisitTitle: "3. Seans", TreatmentName: "Kontrol & Polisaj", Teeth: []string{"36"}, Quantity: 1, UnitPrice: 20000, LineTotal: 20000},
+	}
+	snap.Discounts = []domain.Discount{{Label: "Nakit İndirimi", Amount: 10000}}
+	snap.Totals = domain.Totals{Subtotal: 170000, Discount: 10000, Grand: 160000}
+
+	raw, pages, err := pdf.NewRenderer().Render(context.Background(), snap, app.Images{Award: pdf.AwardJPEG()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pages != 24 {
+		t.Fatalf("expected 24 pages for 3-visit plan (3 visits + 1 grand total), got %d", pages)
+	}
+	if !bytes.HasPrefix(raw, []byte("%PDF")) {
+		t.Fatalf("invalid PDF header")
+	}
+}
+
 func TestClassicRenderer_EnglishPalette(t *testing.T) {
 	snap := sampleSnapshot()
 	snap.Locale = "en"
@@ -81,7 +131,7 @@ func TestClassicRenderer_EnglishPalette(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 22 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+	if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
 		t.Fatalf("pages=%d header=%q", pages, raw[:4])
 	}
 }
@@ -94,7 +144,7 @@ func TestClassicRenderer_ArabicRussianFallbackToEnglish(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", loc, err)
 		}
-		if pages != 22 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+		if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
 			t.Fatalf("%s: pages=%d", loc, pages)
 		}
 		if domain.CopyFor(loc).WelcomeTitle != domain.CopyFor("en").WelcomeTitle {
@@ -146,8 +196,8 @@ func TestClassicRenderer_FallbacksWhenFieldsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 22 {
-		t.Fatalf("expected 22 pages, got %d", pages)
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
 	}
 	if len(raw) < 20_000 {
 		t.Fatalf("generated PDF too small: %d bytes", len(raw))
@@ -175,8 +225,8 @@ func TestClassicRenderer_AllToothConditionsAndVisitOdontogram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 22 {
-		t.Fatalf("expected 22 pages, got %d", pages)
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
 	}
 	if !bytes.HasPrefix(raw, []byte("%PDF")) {
 		t.Fatalf("invalid PDF header")
@@ -191,8 +241,8 @@ func TestClassicRenderer_Page14WatchNowSimulationLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pages != 22 {
-		t.Fatalf("expected 22 pages, got %d", pages)
+	if pages != 23 {
+		t.Fatalf("expected 23 pages, got %d", pages)
 	}
 	if !bytes.Contains(raw, []byte("https://treatmentplus.local/viz/test-token-123")) {
 		t.Fatalf("expected page 14 Watch Now button to embed 3D simulation URI in PDF")

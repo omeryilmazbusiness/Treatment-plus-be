@@ -373,6 +373,7 @@ func (a *sharePlanAdapter) GetPlanForShare(ctx context.Context, clinicID, planID
 			OrderNum:    v.OrderNum,
 			Title:       v.Title,
 			PhaseLabel:  v.PhaseLabel,
+			VisitDate:   v.VisitDate,
 			HealingNote: v.HealingNote,
 			ChartTeeth:  v.ChartTeeth,
 			Items:       itemsByVisit[vIDStr],

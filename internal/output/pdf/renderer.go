@@ -49,9 +49,15 @@ func (r *Renderer) Render(_ context.Context, snap domain.Snapshot, images app.Im
 	d.pageDoctor()
 	d.pageSituation()
 	d.pageFindings()
-	d.pageVisit(0)
+	if len(d.snap.Visits) <= 1 {
+		d.pageVisit(0, true)
+	} else {
+		for i := range d.snap.Visits {
+			d.pageVisit(i, false)
+		}
+		d.pageGrandTotal()
+	}
 	d.pageEducation()
-	d.pageVisit(1)
 	d.pageAftercare()
 	d.pageUltimate()
 	d.pageMaterial()
@@ -350,54 +356,50 @@ func (d *doc) findingRow(x, y float64, teeth []string) {
 	}
 }
 
-func (d *doc) pageVisit(index int) {
-	d.add()
-	title := d.copy.VisitTitle
-	var visit domain.Visit
-	isFinal := false
+func formatVisitDate(iso string) string {
+	trimmed := strings.TrimSpace(iso)
+	if trimmed == "" {
+		return ""
+	}
+	parts := strings.Split(trimmed, "-")
+	if len(parts) == 3 && len(parts[0]) == 4 {
+		return parts[2] + "." + parts[1] + "." + parts[0]
+	}
+	return trimmed
+}
 
-	if index == 0 {
-		if len(d.snap.Visits) > 0 {
-			visit = d.snap.Visits[0]
-			if visit.Title != "" {
-				title = visit.Title
-			}
-		} else {
-			title = d.copy.VisitTitle + " 1"
-		}
-		if len(d.snap.Visits) <= 1 {
-			isFinal = true
-		}
-	} else {
-		// Index 1 (Final visit booklet page)
-		isFinal = true
-		if len(d.snap.Visits) > 1 {
-			visit = d.snap.Visits[1]
-			if visit.Title != "" {
-				title = visit.Title
-			}
-			if len(d.snap.Visits) > 2 {
-				title += " & Diğer Aşamalar"
-			}
-		} else {
-			title = d.copy.VisitTitle + " 2"
+func (d *doc) pageVisit(index int, includeGrandSummary bool) {
+	d.add()
+	title := fmt.Sprintf("%d. %s", index+1, d.copy.VisitTitle)
+	var visit domain.Visit
+	if index >= 0 && index < len(d.snap.Visits) {
+		visit = d.snap.Visits[index]
+		if strings.TrimSpace(visit.Title) != "" {
+			title = visit.Title
 		}
 	}
 
-	if visit.PhaseLabel != "" {
+	if strings.TrimSpace(visit.PhaseLabel) != "" {
 		title = visit.PhaseLabel + " · " + title
 	}
 	d.headerBar(title)
 
+	// Visit Date line right below header bar if provided
+	odontogramY := 38.0
+	if dateStr := formatVisitDate(visit.VisitDate); dateStr != "" {
+		d.font("B", 9.5)
+		d.setText(d.theme.Primary)
+		d.pdf.SetXY(16, 36)
+		d.pdf.CellFormat(178, 5.5, d.copy.VisitDate+": "+dateStr, "", 0, "L", false, 0, "")
+		odontogramY = 43.0
+	}
+
 	var items []domain.Item
-	if index == 0 {
+	if index >= 0 && index < len(d.snap.Visits) {
 		items = d.snap.ItemsForVisit(visit.Title)
-		if len(items) == 0 {
-			items = d.snap.Items
-		}
-	} else {
-		// On the second visit page, include Visit 1 items AND any subsequent/unassigned items
-		items = d.itemsForSecondVisit()
+	}
+	if len(items) == 0 && len(d.snap.Visits) <= 1 {
+		items = d.snap.Items
 	}
 
 	// Highlight teeth treated in this visit on top of the doctor's diagnosis findings
@@ -422,36 +424,143 @@ func (d *doc) pageVisit(index int) {
 			}
 		}
 	}
-	d.odontogram(16, 38, 178, visitTeeth, d.snap.Situation.ToothFindings)
+	d.odontogram(16, odontogramY, 178, visitTeeth, d.snap.Situation.ToothFindings)
 
-	d.itemTable(16, 82, items, index, isFinal)
+	d.itemTable(16, odontogramY+44, items, index, includeGrandSummary)
 
 	if strings.TrimSpace(visit.HealingNote) != "" {
-		d.font("B", 10)
+		noteY := 248.0
+		d.rect(16, noteY, 178, 22, d.theme.Soft)
+		d.rect(16, noteY, 2.5, 22, d.theme.Accent)
+		d.font("B", 9.5)
 		d.setText(d.theme.Primary)
-		d.pdf.SetXY(16, 252)
-		d.pdf.CellFormat(178, 5, d.copy.Healing, "", 0, "L", false, 0, "")
-		d.multi(16, 258, 178, 4.5, "", 9, d.theme.Ink, visit.HealingNote)
+		d.pdf.SetXY(21, noteY+2.5)
+		d.pdf.CellFormat(170, 5, d.copy.VisitNotes, "", 0, "L", false, 0, "")
+		d.multi(21, noteY+8, 170, 4.2, "", 8.5, d.theme.Ink, visit.HealingNote)
 	}
 	d.footer()
 }
 
-func (d *doc) itemsForSecondVisit() []domain.Item {
-	if len(d.snap.Visits) == 0 {
-		return d.snap.Items
-	}
-	v0Title := d.snap.Visits[0].Title
-	var out []domain.Item
-	for _, it := range d.snap.Items {
-		// Exclude items that were already rendered on Visit 0
-		if it.VisitTitle != v0Title {
-			out = append(out, it)
+func (d *doc) pageGrandTotal() {
+	d.add()
+	d.headerBar(d.copy.SummaryTitle)
+
+	x := 16.0
+	y := 42.0
+
+	// Table Header
+	d.rect(x, y, 178, 8, d.theme.Primary)
+	d.font("B", 8.5)
+	d.setText(domain.RGB{R: 250, G: 248, B: 242})
+	d.pdf.SetXY(x+3, y+1.8)
+	d.pdf.CellFormat(104, 4.5, d.copy.VisitTitle, "", 0, "L", false, 0, "")
+	d.pdf.SetXY(x+107, y+1.8)
+	d.pdf.CellFormat(32, 4.5, d.copy.VisitDate, "", 0, "C", false, 0, "")
+	d.pdf.SetXY(x+139, y+1.8)
+	d.pdf.CellFormat(36, 4.5, d.copy.Line, "", 0, "R", false, 0, "")
+
+	rowY := y + 9.5
+	for i, v := range d.snap.Visits {
+		vTitle := strings.TrimSpace(v.Title)
+		if vTitle == "" {
+			vTitle = fmt.Sprintf("%d. %s", i+1, d.copy.VisitTitle)
+		}
+		vItems := d.snap.ItemsForVisit(v.Title)
+		var vSub int64
+		for _, it := range vItems {
+			if !it.IsPackage {
+				vSub += it.LineTotal
+			}
+		}
+		vDate := formatVisitDate(v.VisitDate)
+		if vDate == "" {
+			vDate = "-"
+		}
+
+		rowH := 9.0
+		if strings.TrimSpace(v.HealingNote) != "" {
+			rowH = 14.0
+		}
+		if i%2 == 0 {
+			d.rect(x, rowY-1, 178, rowH, d.theme.Soft)
+		}
+		d.font("B", 9)
+		d.setText(d.theme.Ink)
+		d.pdf.SetXY(x+3, rowY)
+		d.pdf.CellFormat(104, 5.5, vTitle, "", 0, "L", false, 0, "")
+
+		d.font("", 8.5)
+		d.setText(d.theme.Muted)
+		d.pdf.SetXY(x+107, rowY)
+		d.pdf.CellFormat(32, 5.5, vDate, "", 0, "C", false, 0, "")
+
+		d.font("B", 9)
+		d.setText(d.theme.Ink)
+		d.pdf.SetXY(x+139, rowY)
+		d.pdf.CellFormat(36, 5.5, formatMoney(vSub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+
+		if note := strings.TrimSpace(v.HealingNote); note != "" {
+			d.font("", 7.5)
+			d.setText(d.theme.Muted)
+			d.pdf.SetXY(x+3, rowY+5.5)
+			d.pdf.CellFormat(134, 4.5, note, "", 0, "L", false, 0, "")
+		}
+		rowY += rowH + 1.5
+		if rowY > 188 {
+			break
 		}
 	}
-	if len(out) == 0 && len(d.snap.Visits) > 1 {
-		out = d.snap.ItemsForVisit(d.snap.Visits[1].Title)
+
+	// Subtotal, Discounts, Grand Total section
+	totalsY := rowY + 8
+	if totalsY < 185 {
+		totalsY = 185
 	}
-	return out
+	d.rect(x, totalsY, 178, 0.5, d.theme.Soft)
+	totalsY += 5
+
+	d.font("", 9.5)
+	d.setText(d.theme.Ink)
+	d.pdf.SetXY(x+76, totalsY)
+	d.pdf.CellFormat(66, 6, d.copy.Subtotal, "", 0, "L", false, 0, "")
+	d.pdf.CellFormat(36, 6, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+	totalsY += 7
+
+	if len(d.snap.Discounts) > 0 {
+		d.font("B", 8.5)
+		d.setText(domain.RGB{R: 16, G: 120, B: 75})
+		d.pdf.SetXY(x+76, totalsY)
+		d.pdf.CellFormat(102, 5, d.copy.DiscountsTitle, "", 0, "L", false, 0, "")
+		totalsY += 5.5
+		d.font("", 9)
+		for _, disc := range d.snap.Discounts {
+			label := strings.TrimSpace(disc.Label)
+			if label == "" {
+				label = d.copy.Discount
+			}
+			d.pdf.SetXY(x+76, totalsY)
+			d.pdf.CellFormat(66, 5.5, label, "", 0, "L", false, 0, "")
+			d.pdf.CellFormat(36, 5.5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+			totalsY += 6
+		}
+	} else if d.snap.Totals.Discount > 0 {
+		d.font("", 9)
+		d.setText(domain.RGB{R: 16, G: 120, B: 75})
+		d.pdf.SetXY(x+76, totalsY)
+		d.pdf.CellFormat(66, 5.5, d.copy.Discount, "", 0, "L", false, 0, "")
+		d.pdf.CellFormat(36, 5.5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		totalsY += 6.5
+	}
+
+	totalsY += 2
+	d.rect(x+74, totalsY, 104, 10, d.theme.Primary)
+	d.font("B", 11)
+	d.setText(domain.RGB{R: 250, G: 248, B: 242})
+	d.pdf.SetXY(x+78, totalsY+2)
+	d.pdf.CellFormat(62, 6, d.copy.Grand, "", 0, "L", false, 0, "")
+	d.pdf.CellFormat(34, 6, formatMoney(d.snap.Totals.Grand, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+
+	d.footer()
 }
 
 func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFinal bool) {
@@ -534,9 +643,9 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 		rowY += 7
 	}
 
-	totalsY := 216.0
+	totalsY := 212.0
 	if !isFinal {
-		// On non-final visit (e.g. Page 10), ONLY print this session's subtotal
+		// On multi-visit session pages, ONLY print this session's subtotal
 		d.font("B", 9.5)
 		d.setText(d.theme.Primary)
 		d.pdf.SetXY(x+80, totalsY+12)
@@ -544,28 +653,29 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 		d.pdf.CellFormat(66, 6, label, "", 0, "L", false, 0, "")
 		d.pdf.CellFormat(32, 6, formatMoney(sub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
 	} else {
-		// On final visit page (Page 12), show complete transparent arithmetic breakdown
+		// Single-visit plan: show subtotal, itemized discounts, and grand total on the same page
 		d.font("", 8.5)
 		d.setText(d.theme.Ink)
 
-		prevSub := d.snap.Totals.Subtotal - sub
-		if prevSub > 0 {
-			d.pdf.SetXY(x+80, totalsY)
-			d.pdf.CellFormat(66, 5, "1. "+d.copy.VisitTitle+" "+d.copy.Subtotal, "", 0, "L", false, 0, "")
-			d.pdf.CellFormat(32, 5, formatMoney(prevSub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
-			totalsY += 5.5
-		}
-
-		thisLabel := d.copy.Subtotal
-		if prevSub > 0 {
-			thisLabel = "2. " + d.copy.VisitTitle + " (ve Diğer) " + d.copy.Subtotal
-		}
 		d.pdf.SetXY(x+80, totalsY)
-		d.pdf.CellFormat(66, 5, thisLabel, "", 0, "L", false, 0, "")
-		d.pdf.CellFormat(32, 5, formatMoney(sub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(66, 5, d.copy.Subtotal, "", 0, "L", false, 0, "")
+		d.pdf.CellFormat(32, 5, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
 		totalsY += 5.5
 
-		if d.snap.Totals.Discount > 0 {
+		if len(d.snap.Discounts) > 0 {
+			d.setText(domain.RGB{R: 16, G: 120, B: 75})
+			for _, disc := range d.snap.Discounts {
+				label := strings.TrimSpace(disc.Label)
+				if label == "" {
+					label = d.copy.Discount
+				}
+				d.pdf.SetXY(x+80, totalsY)
+				d.pdf.CellFormat(66, 5, label, "", 0, "L", false, 0, "")
+				d.pdf.CellFormat(32, 5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+				totalsY += 5.2
+			}
+		} else if d.snap.Totals.Discount > 0 {
+			d.setText(domain.RGB{R: 16, G: 120, B: 75})
 			d.pdf.SetXY(x+80, totalsY)
 			d.pdf.CellFormat(66, 5, d.copy.Discount, "", 0, "L", false, 0, "")
 			d.pdf.CellFormat(32, 5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")

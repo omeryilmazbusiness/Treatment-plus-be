@@ -57,6 +57,7 @@ type Visit struct {
 	OrderNum    int       `json:"order_num"`
 	Title       string    `json:"title"`
 	PhaseLabel  string    `json:"phase_label"`
+	VisitDate   string    `json:"visit_date,omitempty"`
 	HealingNote string    `json:"healing_note"`
 	ChartTeeth  []string  `json:"chart_teeth,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`

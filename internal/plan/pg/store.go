@@ -188,7 +188,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 
 		if len(out) > 0 {
 			vRows, err := tx.Query(ctx, `
-				SELECT id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth, created_at, updated_at
+				SELECT id, plan_id, workspace_id, order_num, title, phase_label, visit_date, healing_note, chart_teeth, created_at, updated_at
 				FROM tp_plan_visits
 				WHERE workspace_id = $1
 				ORDER BY order_num ASC
@@ -202,7 +202,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				for vRows.Next() {
 					var v domain.Visit
 					var vID, vPlanID, vWsUUID pgtype.UUID
-					if err := vRows.Scan(&vID, &vPlanID, &vWsUUID, &v.OrderNum, &v.Title, &v.PhaseLabel, &v.HealingNote, &v.ChartTeeth, &v.CreatedAt, &v.UpdatedAt); err == nil {
+					if err := vRows.Scan(&vID, &vPlanID, &vWsUUID, &v.OrderNum, &v.Title, &v.PhaseLabel, &v.VisitDate, &v.HealingNote, &v.ChartTeeth, &v.CreatedAt, &v.UpdatedAt); err == nil {
 						v.ID = fromUUID(vID)
 						v.PlanID = fromUUID(vPlanID)
 						v.WorkspaceID = fromUUID(vWsUUID)
@@ -319,7 +319,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 
 		// Visits
 		vRows, err := tx.Query(ctx, `
-			SELECT id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth, created_at, updated_at
+			SELECT id, plan_id, workspace_id, order_num, title, phase_label, visit_date, healing_note, chart_teeth, created_at, updated_at
 			FROM tp_plan_visits
 			WHERE workspace_id = $1 AND plan_id = $2
 			ORDER BY order_num ASC
@@ -332,7 +332,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 		for vRows.Next() {
 			var v domain.Visit
 			var vID, vPlanID, vWsUUID pgtype.UUID
-			if err := vRows.Scan(&vID, &vPlanID, &vWsUUID, &v.OrderNum, &v.Title, &v.PhaseLabel, &v.HealingNote, &v.ChartTeeth, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			if err := vRows.Scan(&vID, &vPlanID, &vWsUUID, &v.OrderNum, &v.Title, &v.PhaseLabel, &v.VisitDate, &v.HealingNote, &v.ChartTeeth, &v.CreatedAt, &v.UpdatedAt); err != nil {
 				return err
 			}
 			v.ID = fromUUID(vID)
@@ -524,9 +524,9 @@ func (s *Store) ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, vis
 				teeth = []string{}
 			}
 			_, err := tx.Exec(ctx, `
-				INSERT INTO tp_plan_visits (id, plan_id, workspace_id, order_num, title, phase_label, healing_note, chart_teeth)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-			`, toUUID(v.ID), toUUID(planID), toUUID(wsID), v.OrderNum, v.Title, v.PhaseLabel, v.HealingNote, teeth)
+				INSERT INTO tp_plan_visits (id, plan_id, workspace_id, order_num, title, phase_label, visit_date, healing_note, chart_teeth)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			`, toUUID(v.ID), toUUID(planID), toUUID(wsID), v.OrderNum, v.Title, v.PhaseLabel, v.VisitDate, v.HealingNote, teeth)
 			if err != nil {
 				return err
 			}

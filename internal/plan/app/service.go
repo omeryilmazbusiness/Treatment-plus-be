@@ -406,6 +406,7 @@ type PutVisitInput struct {
 	OrderNum    int      `json:"order_num"`
 	Title       string   `json:"title"`
 	PhaseLabel  string   `json:"phase_label"`
+	VisitDate   string   `json:"visit_date"`
 	HealingNote string   `json:"healing_note"`
 	ChartTeeth  []string `json:"chart_teeth"`
 }
@@ -442,6 +443,7 @@ func (s *Service) PutVisits(ctx context.Context, wsID id.ID, planID id.ID, visit
 			OrderNum:    orderNum,
 			Title:       strings.TrimSpace(v.Title),
 			PhaseLabel:  strings.TrimSpace(v.PhaseLabel),
+			VisitDate:   strings.TrimSpace(v.VisitDate),
 			HealingNote: strings.TrimSpace(v.HealingNote),
 			ChartTeeth:  domain.CleanStrings(v.ChartTeeth),
 		})
