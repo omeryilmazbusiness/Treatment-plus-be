@@ -1,11 +1,15 @@
 package http
 
 import (
+	"net"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/app"
+	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/authn"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/httpx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
@@ -23,6 +27,7 @@ func NewHandler(svc *app.Service, auth *authn.JWT) *Handler {
 
 func (h *Handler) Register(r chi.Router) {
 	r.Route("/auth", func(r chi.Router) {
+		r.Get("/terms", h.getTerms)
 		r.Post("/register", h.register)
 		r.Post("/login", h.login)
 		r.Post("/refresh", h.refresh)
@@ -30,6 +35,7 @@ func (h *Handler) Register(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(h.auth.Require)
 			r.Get("/me", h.me)
+			r.Post("/terms/accept", h.acceptTerms)
 		})
 	})
 	r.Group(func(r chi.Router) {
@@ -141,11 +147,20 @@ func (c clinicProfileRequest) toProfile() app.ClinicProfile {
 }
 
 type registerRequest struct {
-	Name     string               `json:"name"`
-	Email    string               `json:"email"`
-	Password string               `json:"password"`
-	Role     string               `json:"role"`
-	Clinic   clinicProfileRequest `json:"clinic"`
+	Name          string               `json:"name"`
+	Email         string               `json:"email"`
+	Password      string               `json:"password"`
+	Role          string               `json:"role"`
+	Clinic        clinicProfileRequest `json:"clinic"`
+	TermsAccepted bool                 `json:"terms_accepted"`
+	TermsVersion  string               `json:"terms_version"`
+	TermsLocale   string               `json:"terms_locale"`
+}
+
+type acceptTermsRequest struct {
+	Accepted bool   `json:"accepted"`
+	Version  string `json:"version"`
+	Locale   string `json:"locale"`
 }
 
 type loginRequest struct {
@@ -169,6 +184,29 @@ type workspaceBody struct {
 	Kind string `json:"kind"`
 }
 
+type termsStatusBody struct {
+	AcceptedVersion   string     `json:"accepted_version,omitempty"`
+	AcceptedAt        *time.Time `json:"accepted_at,omitempty"`
+	CurrentVersion    string     `json:"current_version"`
+	NeedsReacceptance bool       `json:"needs_reacceptance"`
+}
+
+type termsSectionBody struct {
+	ID      string `json:"id"`
+	Heading string `json:"heading"`
+	Body    string `json:"body"`
+}
+
+type termsDocumentBody struct {
+	Version       string             `json:"version"`
+	EffectiveDate string             `json:"effective_date"`
+	Locale        string             `json:"locale"`
+	SHA256        string             `json:"sha256"`
+	Title         string             `json:"title"`
+	Summary       string             `json:"summary"`
+	Sections      []termsSectionBody `json:"sections"`
+}
+
 type tokensBody struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -177,14 +215,57 @@ type tokensBody struct {
 }
 
 type authResponse struct {
-	User      userBody      `json:"user"`
-	Workspace workspaceBody `json:"workspace"`
-	Tokens    tokensBody    `json:"tokens"`
+	User      userBody        `json:"user"`
+	Workspace workspaceBody   `json:"workspace"`
+	Terms     termsStatusBody `json:"terms"`
+	Tokens    tokensBody      `json:"tokens"`
 }
 
 type meResponse struct {
-	User      userBody      `json:"user"`
-	Workspace workspaceBody `json:"workspace"`
+	User      userBody        `json:"user"`
+	Workspace workspaceBody   `json:"workspace"`
+	Terms     termsStatusBody `json:"terms"`
+}
+
+func (h *Handler) getTerms(w http.ResponseWriter, r *http.Request) {
+	doc := h.svc.CurrentTerms(r.URL.Query().Get("locale"))
+	sections := make([]termsSectionBody, 0, len(doc.Sections))
+	for _, s := range doc.Sections {
+		sections = append(sections, termsSectionBody{
+			ID:      s.ID,
+			Heading: s.Heading,
+			Body:    s.Body,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, termsDocumentBody{
+		Version:       doc.Version,
+		EffectiveDate: doc.EffectiveDate,
+		Locale:        doc.Locale,
+		SHA256:        doc.SHA256,
+		Title:         doc.Title,
+		Summary:       doc.Summary,
+		Sections:      sections,
+	})
+}
+
+func (h *Handler) acceptTerms(w http.ResponseWriter, r *http.Request) {
+	var req acceptTermsRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	status, err := h.svc.AcceptTerms(r.Context(), app.AcceptTermsInput{
+		Accepted:   req.Accepted,
+		Version:    req.Version,
+		Locale:     req.Locale,
+		AcceptedIP: clientIP(r),
+		UserAgent:  r.UserAgent(),
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, termsStatusJSON(status))
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
@@ -193,12 +274,21 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	locale := req.TermsLocale
+	if locale == "" {
+		locale = req.Clinic.Locale
+	}
 	out, err := h.svc.Register(r.Context(), app.RegisterInput{
-		Name:     req.Name,
-		Email:    req.Email,
-		Password: req.Password,
-		Role:     req.Role,
-		Clinic:   req.Clinic.toProfile(),
+		Name:          req.Name,
+		Email:         req.Email,
+		Password:      req.Password,
+		Role:          req.Role,
+		Clinic:        req.Clinic.toProfile(),
+		TermsAccepted: req.TermsAccepted,
+		TermsVersion:  req.TermsVersion,
+		TermsLocale:   locale,
+		AcceptedIP:    clientIP(r),
+		UserAgent:     r.UserAgent(),
 	})
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -283,6 +373,7 @@ func toAuth(out app.AuthResult) authResponse {
 	return authResponse{
 		User:      userJSON(out.Account),
 		Workspace: workspaceJSON(out.Account),
+		Terms:     termsStatusJSON(out.Account.Terms),
 		Tokens: tokensBody{
 			AccessToken:  out.Tokens.Access,
 			RefreshToken: out.Tokens.Refresh,
@@ -293,7 +384,35 @@ func toAuth(out app.AuthResult) authResponse {
 }
 
 func toMe(out app.AccountView) meResponse {
-	return meResponse{User: userJSON(out), Workspace: workspaceJSON(out)}
+	return meResponse{
+		User:      userJSON(out),
+		Workspace: workspaceJSON(out),
+		Terms:     termsStatusJSON(out.Terms),
+	}
+}
+
+func termsStatusJSON(s domain.TermsStatus) termsStatusBody {
+	return termsStatusBody{
+		AcceptedVersion:   s.AcceptedVersion,
+		AcceptedAt:        s.AcceptedAt,
+		CurrentVersion:    s.CurrentVersion,
+		NeedsReacceptance: s.NeedsReacceptance,
+	}
+}
+
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[0])
+	}
+	if rip := r.Header.Get("X-Real-IP"); rip != "" {
+		return strings.TrimSpace(rip)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
 
 func userJSON(a app.AccountView) userBody {

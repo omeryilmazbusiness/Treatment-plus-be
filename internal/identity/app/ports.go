@@ -15,6 +15,7 @@ type WorkspaceReader interface {
 type AccountLookup interface {
 	FindByEmail(ctx context.Context, email string) (domain.Account, error)
 	FindByWorkspaceID(ctx context.Context, workspaceID id.ID) (domain.Account, error)
+	GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (domain.TermsAcceptance, error)
 }
 
 type SessionReader interface {
@@ -23,6 +24,7 @@ type SessionReader interface {
 
 type WriteTx interface {
 	CreateAccount(ctx context.Context, account domain.Account) error
+	RecordTermsAcceptance(ctx context.Context, acc domain.TermsAcceptance) error
 	SaveSession(ctx context.Context, session domain.Session) error
 	MarkReused(ctx context.Context, sessionID id.ID, at time.Time) error
 	RevokeFamily(ctx context.Context, familyID id.ID, at time.Time) error

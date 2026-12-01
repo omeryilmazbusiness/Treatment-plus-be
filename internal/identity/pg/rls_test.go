@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	identityapp "github.com/treatment-plus/treatment-plus-be/internal/identity/app"
+	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
 	identitypg "github.com/treatment-plus/treatment-plus-be/internal/identity/pg"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/authn"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
@@ -41,13 +42,15 @@ func TestRLSZeroRowsForOtherClinic(t *testing.T) {
 	suffix := id.New().String()
 	a, err := svc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik A", Email: "a-" + suffix + "@clinic.com", Password: "secret-1a", Role: "clinic",
-		Clinic: identityapp.RequiredClinic("+90 555 111 2233"),
+		Clinic:        identityapp.RequiredClinic("+90 555 111 2233"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, err := svc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik B", Email: "b-" + suffix + "@clinic.com", Password: "secret-1b", Role: "personal",
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -17,11 +17,24 @@ import (
 const dummyPassword = "not-a-real-password-used-only-for-timing"
 
 type RegisterInput struct {
-	Name     string
-	Email    string
-	Password string
-	Role     string
-	Clinic   ClinicProfile
+	Name          string
+	Email         string
+	Password      string
+	Role          string
+	Clinic        ClinicProfile
+	TermsAccepted bool
+	TermsVersion  string
+	TermsLocale   string
+	AcceptedIP    string
+	UserAgent     string
+}
+
+type AcceptTermsInput struct {
+	Accepted   bool
+	Version    string
+	Locale     string
+	AcceptedIP string
+	UserAgent  string
 }
 
 type LoginInput struct {
@@ -44,6 +57,7 @@ type WorkspaceView struct {
 type AccountView struct {
 	User      UserView
 	Workspace WorkspaceView
+	Terms     domain.TermsStatus
 }
 
 type Tokens struct {
@@ -105,6 +119,10 @@ func NewService(
 	}, nil
 }
 
+func (s *Service) CurrentTerms(locale string) domain.TermsDocument {
+	return domain.CurrentTerms(locale)
+}
+
 func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, error) {
 	role, err := domain.ParseRole(in.Role)
 	if err != nil {
@@ -119,6 +137,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		return AuthResult{}, err
 	}
 	if err := domain.ValidatePassword(in.Password); err != nil {
+		return AuthResult{}, err
+	}
+	termsDoc, err := domain.ValidateTermsAcceptance(in.TermsAccepted, in.TermsVersion, in.TermsLocale)
+	if err != nil {
 		return AuthResult{}, err
 	}
 
@@ -151,6 +173,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		},
 		Role: role,
 	}
+	termsAcc := domain.TermsAcceptance{
+		ID:          id.New(),
+		UserID:      userID,
+		WorkspaceID: workspaceID,
+		Version:     termsDoc.Version,
+		Locale:      termsDoc.Locale,
+		SHA256:      termsDoc.SHA256,
+		AcceptedIP:  strings.TrimSpace(in.AcceptedIP),
+		UserAgent:   truncateRunes(in.UserAgent, 512),
+		AcceptedAt:  now,
+	}
 	session, rawRefresh, err := s.newSession(userID, workspaceID, role, id.New(), now)
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("identity register: new session: %w", err)
@@ -159,6 +192,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
 		if err := tx.CreateAccount(ctx, account); err != nil {
 			return fmt.Errorf("identity register: create account: %w", err)
+		}
+		if err := tx.RecordTermsAcceptance(ctx, termsAcc); err != nil {
+			return fmt.Errorf("identity register: record terms acceptance: %w", err)
 		}
 		if err := tx.SaveSession(ctx, session); err != nil {
 			return fmt.Errorf("identity register: save session: %w", err)
@@ -171,11 +207,54 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 	if err := s.provisionProfile(ctx, workspaceID, name, role, in.Clinic); err != nil {
 		return AuthResult{}, fmt.Errorf("identity register: provision profile: %w", err)
 	}
-	out, err := s.issue(account, rawRefresh, now)
+	termsStatus := domain.TermsStatus{
+		AcceptedVersion:   termsAcc.Version,
+		AcceptedAt:        &termsAcc.AcceptedAt,
+		CurrentVersion:    domain.CurrentTermsVersion,
+		NeedsReacceptance: false,
+	}
+	out, err := s.issue(account, termsStatus, rawRefresh, now)
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("identity register: issue token: %w", err)
 	}
 	return out, nil
+}
+
+func (s *Service) AcceptTerms(ctx context.Context, in AcceptTermsInput) (domain.TermsStatus, error) {
+	workspaceID, err := workspaceFromCtx(ctx)
+	if err != nil {
+		return domain.TermsStatus{}, err
+	}
+	account, err := s.lookup.FindByWorkspaceID(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return domain.TermsStatus{}, errx.ErrUnauthenticated
+		}
+		return domain.TermsStatus{}, fmt.Errorf("identity accept terms: find account: %w", err)
+	}
+	termsDoc, err := domain.ValidateTermsAcceptance(in.Accepted, in.Version, in.Locale)
+	if err != nil {
+		return domain.TermsStatus{}, err
+	}
+
+	now := s.clock.Now()
+	acc := domain.TermsAcceptance{
+		ID:          id.New(),
+		UserID:      account.User.ID,
+		WorkspaceID: account.Workspace.ID,
+		Version:     termsDoc.Version,
+		Locale:      termsDoc.Locale,
+		SHA256:      termsDoc.SHA256,
+		AcceptedIP:  strings.TrimSpace(in.AcceptedIP),
+		UserAgent:   truncateRunes(in.UserAgent, 512),
+		AcceptedAt:  now,
+	}
+	if err := s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
+		return tx.RecordTermsAcceptance(ctx, acc)
+	}); err != nil {
+		return domain.TermsStatus{}, fmt.Errorf("identity accept terms: save: %w", err)
+	}
+	return s.termsStatusFor(ctx, account.User.ID)
 }
 
 func (s *Service) provisionProfile(ctx context.Context, workspaceID id.ID, name string, role domain.Role, in ClinicProfile) error {
@@ -241,7 +320,11 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 	if err != nil {
 		return AuthResult{}, err
 	}
-	out, err := s.issue(account, rawRefresh, now)
+	termsStatus, err := s.termsStatusFor(ctx, account.User.ID)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity login: terms status: %w", err)
+	}
+	out, err := s.issue(account, termsStatus, rawRefresh, now)
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("identity login: issue token: %w", err)
 	}
@@ -288,7 +371,11 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, e
 	if err != nil {
 		return AuthResult{}, err
 	}
-	return s.issue(account, raw, now)
+	termsStatus, err := s.termsStatusFor(ctx, account.User.ID)
+	if err != nil {
+		return AuthResult{}, err
+	}
+	return s.issue(account, termsStatus, raw, now)
 }
 
 func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
@@ -336,7 +423,11 @@ func (s *Service) GetWorkspace(ctx context.Context, requested id.ID) (AccountVie
 		}
 		return AccountView{}, err
 	}
-	return viewOf(account), nil
+	termsStatus, err := s.termsStatusFor(ctx, account.User.ID)
+	if err != nil {
+		return AccountView{}, err
+	}
+	return viewOf(account, termsStatus), nil
 }
 
 func (s *Service) newSession(userID, workspaceID id.ID, role domain.Role, familyID id.ID, now time.Time) (domain.Session, string, error) {
@@ -359,13 +450,13 @@ func (s *Service) newSession(userID, workspaceID id.ID, role domain.Role, family
 	}, raw, nil
 }
 
-func (s *Service) issue(account domain.Account, rawRefresh string, now time.Time) (AuthResult, error) {
+func (s *Service) issue(account domain.Account, terms domain.TermsStatus, rawRefresh string, now time.Time) (AuthResult, error) {
 	access, ttl, err := s.access.Issue(account.User.ID, account.Workspace.ID, account.Role, now)
 	if err != nil {
 		return AuthResult{}, err
 	}
 	return AuthResult{
-		Account: viewOf(account),
+		Account: viewOf(account, terms),
 		Tokens: Tokens{
 			Access:    access,
 			Refresh:   rawRefresh,
@@ -374,7 +465,27 @@ func (s *Service) issue(account domain.Account, rawRefresh string, now time.Time
 	}, nil
 }
 
-func viewOf(a domain.Account) AccountView {
+func (s *Service) termsStatusFor(ctx context.Context, userID id.ID) (domain.TermsStatus, error) {
+	acc, err := s.lookup.GetLatestTermsAcceptance(ctx, userID)
+	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return domain.TermsStatus{
+				CurrentVersion:    domain.CurrentTermsVersion,
+				NeedsReacceptance: true,
+			}, nil
+		}
+		return domain.TermsStatus{}, err
+	}
+	acceptedAt := acc.AcceptedAt
+	return domain.TermsStatus{
+		AcceptedVersion:   acc.Version,
+		AcceptedAt:        &acceptedAt,
+		CurrentVersion:    domain.CurrentTermsVersion,
+		NeedsReacceptance: acc.Version != domain.CurrentTermsVersion,
+	}, nil
+}
+
+func viewOf(a domain.Account, terms domain.TermsStatus) AccountView {
 	return AccountView{
 		User: UserView{
 			ID:    a.User.ID,
@@ -386,7 +497,20 @@ func viewOf(a domain.Account) AccountView {
 			Name: a.Workspace.Name,
 			Kind: a.Workspace.Kind,
 		},
+		Terms: terms,
 	}
+}
+
+func truncateRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 func workspaceFromCtx(ctx context.Context) (id.ID, error) {

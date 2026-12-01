@@ -63,6 +63,40 @@ func (s *Store) FindByEmail(ctx context.Context, email string) (domain.Account, 
 	return accountFrom(row), nil
 }
 
+func (s *Store) GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (domain.TermsAcceptance, error) {
+	var (
+		accID, uid, wid             pgtype.UUID
+		version, locale, sha        string
+		acceptedIP, userAgent       string
+		acceptedAt                  pgtype.Timestamptz
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, user_id, workspace_id, terms_version, terms_locale, terms_sha256,
+		       accepted_ip, user_agent, accepted_at
+		FROM tp_terms_acceptances
+		WHERE user_id = $1
+		ORDER BY accepted_at DESC
+		LIMIT 1
+	`, toUUID(userID)).Scan(
+		&accID, &uid, &wid, &version, &locale, &sha,
+		&acceptedIP, &userAgent, &acceptedAt,
+	)
+	if err != nil {
+		return domain.TermsAcceptance{}, mapNotFound(err)
+	}
+	return domain.TermsAcceptance{
+		ID:          mustID(accID),
+		UserID:      mustID(uid),
+		WorkspaceID: mustID(wid),
+		Version:     version,
+		Locale:      locale,
+		SHA256:      sha,
+		AcceptedIP:  acceptedIP,
+		UserAgent:   userAgent,
+		AcceptedAt:  acceptedAt.Time,
+	}, nil
+}
+
 func (s *Store) GetByRefreshHash(ctx context.Context, hash []byte) (domain.Session, error) {
 	row, err := s.q.IdentityGetSessionByRefreshHash(ctx, hash)
 	if err != nil {
@@ -73,12 +107,13 @@ func (s *Store) GetByRefreshHash(ctx context.Context, hash []byte) (domain.Sessi
 
 func (s *Store) WithinTx(ctx context.Context, fn func(context.Context, app.WriteTx) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return fn(ctx, &writeTx{q: s.q.WithTx(tx)})
+		return fn(ctx, &writeTx{q: s.q.WithTx(tx), tx: tx})
 	})
 }
 
 type writeTx struct {
-	q *dbgen.Queries
+	q  *dbgen.Queries
+	tx pgx.Tx
 }
 
 func (t *writeTx) CreateAccount(ctx context.Context, account domain.Account) error {
@@ -91,6 +126,27 @@ func (t *writeTx) CreateAccount(ctx context.Context, account domain.Account) err
 		Role:         dbgen.IdentityRole(account.Role),
 	})
 	return mapWrite(err)
+}
+
+func (t *writeTx) RecordTermsAcceptance(ctx context.Context, acc domain.TermsAcceptance) error {
+	_, err := t.tx.Exec(ctx, `
+		INSERT INTO tp_terms_acceptances (
+			id, user_id, workspace_id, terms_version, terms_locale, terms_sha256,
+			accepted_ip, user_agent, accepted_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (user_id, terms_version) DO NOTHING
+	`,
+		toUUID(acc.ID),
+		toUUID(acc.UserID),
+		toUUID(acc.WorkspaceID),
+		acc.Version,
+		acc.Locale,
+		acc.SHA256,
+		acc.AcceptedIP,
+		acc.UserAgent,
+		toTimestamptz(acc.AcceptedAt),
+	)
+	return err
 }
 
 func (t *writeTx) SaveSession(ctx context.Context, session domain.Session) error {

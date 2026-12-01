@@ -6,6 +6,48 @@ info:
 servers:
   - url: /v1
 paths:
+  /auth/terms:
+    get:
+      summary: Fetch current membership and usage agreement
+      operationId: getTerms
+      parameters:
+        - name: locale
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [tr, en]
+            default: tr
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TermsDocument"
+  /auth/terms/accept:
+    post:
+      summary: Accept current membership and usage agreement (for existing users or version updates)
+      operationId: acceptTerms
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptTermsRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TermsStatus"
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /auth/register:
     post:
       summary: Register a user as clinic or personal
@@ -558,7 +600,7 @@ components:
       enum: [clinic, personal]
     RegisterRequest:
       type: object
-      required: [name, email, password, role]
+      required: [name, email, password, role, terms_accepted, terms_version]
       properties:
         name:
           type: string
@@ -569,8 +611,69 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/Role"
+        terms_accepted:
+          type: boolean
+        terms_version:
+          type: string
+        terms_locale:
+          type: string
+          enum: [tr, en]
         clinic:
           $ref: "#/components/schemas/ClinicProfile"
+    AcceptTermsRequest:
+      type: object
+      required: [accepted, version]
+      properties:
+        accepted:
+          type: boolean
+        version:
+          type: string
+        locale:
+          type: string
+          enum: [tr, en]
+    TermsSection:
+      type: object
+      required: [id, heading, body]
+      properties:
+        id:
+          type: string
+        heading:
+          type: string
+        body:
+          type: string
+    TermsDocument:
+      type: object
+      required: [version, effective_date, locale, sha256, title, summary, sections]
+      properties:
+        version:
+          type: string
+        effective_date:
+          type: string
+        locale:
+          type: string
+        sha256:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/TermsSection"
+    TermsStatus:
+      type: object
+      required: [current_version, needs_reacceptance]
+      properties:
+        accepted_version:
+          type: string
+        accepted_at:
+          type: string
+          format: date-time
+        current_version:
+          type: string
+        needs_reacceptance:
+          type: boolean
     ClinicProfile:
       type: object
       description: One-time Wise brand. Required when role is clinic. Palette here is the account default; each PDF still selects its own.
@@ -799,22 +902,26 @@ components:
           type: integer
     AuthResponse:
       type: object
-      required: [user, workspace, tokens]
+      required: [user, workspace, terms, tokens]
       properties:
         user:
           $ref: "#/components/schemas/User"
         workspace:
           $ref: "#/components/schemas/Workspace"
+        terms:
+          $ref: "#/components/schemas/TermsStatus"
         tokens:
           $ref: "#/components/schemas/Tokens"
     MeResponse:
       type: object
-      required: [user, workspace]
+      required: [user, workspace, terms]
       properties:
         user:
           $ref: "#/components/schemas/User"
         workspace:
           $ref: "#/components/schemas/Workspace"
+        terms:
+          $ref: "#/components/schemas/TermsStatus"
     Error:
       type: object
       required: [error]

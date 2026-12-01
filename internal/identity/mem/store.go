@@ -17,6 +17,7 @@ type Store struct {
 	accounts map[id.ID]domain.Account // workspace id
 	byEmail  map[string]id.ID
 	sessions map[id.ID]domain.Session
+	terms    map[id.ID][]domain.TermsAcceptance // user id -> acceptances
 }
 
 func New() *Store {
@@ -24,6 +25,7 @@ func New() *Store {
 		accounts: make(map[id.ID]domain.Account),
 		byEmail:  make(map[string]id.ID),
 		sessions: make(map[id.ID]domain.Session),
+		terms:    make(map[id.ID][]domain.TermsAcceptance),
 	}
 }
 
@@ -55,6 +57,22 @@ func (s *Store) FindByEmail(_ context.Context, email string) (domain.Account, er
 	return s.accounts[wid], nil
 }
 
+func (s *Store) GetLatestTermsAcceptance(_ context.Context, userID id.ID) (domain.TermsAcceptance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.terms[userID]
+	if len(list) == 0 {
+		return domain.TermsAcceptance{}, errx.ErrNotFound
+	}
+	latest := list[0]
+	for _, item := range list[1:] {
+		if item.AcceptedAt.After(latest.AcceptedAt) {
+			latest = item
+		}
+	}
+	return latest, nil
+}
+
 func (s *Store) GetByRefreshHash(_ context.Context, hash []byte) (domain.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -73,12 +91,14 @@ func (s *Store) WithinTx(ctx context.Context, fn func(context.Context, app.Write
 	accounts := cloneAccounts(s.accounts)
 	byEmail := cloneIDs(s.byEmail)
 	sessions := cloneSessions(s.sessions)
+	terms := cloneTerms(s.terms)
 
 	err := fn(ctx, &writeTx{store: s})
 	if err != nil {
 		s.accounts = accounts
 		s.byEmail = byEmail
 		s.sessions = sessions
+		s.terms = terms
 	}
 	return err
 }
@@ -93,6 +113,17 @@ func (t *writeTx) CreateAccount(_ context.Context, account domain.Account) error
 	}
 	t.store.accounts[account.Workspace.ID] = account
 	t.store.byEmail[account.User.Email] = account.Workspace.ID
+	return nil
+}
+
+func (t *writeTx) RecordTermsAcceptance(_ context.Context, acc domain.TermsAcceptance) error {
+	list := t.store.terms[acc.UserID]
+	for _, existing := range list {
+		if existing.Version == acc.Version {
+			return nil
+		}
+	}
+	t.store.terms[acc.UserID] = append(list, acc)
 	return nil
 }
 
@@ -143,6 +174,16 @@ func cloneSessions(in map[id.ID]domain.Session) map[id.ID]domain.Session {
 	out := make(map[id.ID]domain.Session, len(in))
 	for k, v := range in {
 		out[k] = v
+	}
+	return out
+}
+
+func cloneTerms(in map[id.ID][]domain.TermsAcceptance) map[id.ID][]domain.TermsAcceptance {
+	out := make(map[id.ID][]domain.TermsAcceptance, len(in))
+	for k, v := range in {
+		cp := make([]domain.TermsAcceptance, len(v))
+		copy(cp, v)
+		out[k] = cp
 	}
 	return out
 }

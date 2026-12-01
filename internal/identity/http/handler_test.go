@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	identityapp "github.com/treatment-plus/treatment-plus-be/internal/identity/app"
+	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
 	identityhttp "github.com/treatment-plus/treatment-plus-be/internal/identity/http"
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/mem"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/authn"
@@ -95,6 +96,7 @@ func TestAuthFlowAndIDOR(t *testing.T) {
 
 	regA := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
 		"name": "Klinik A", "email": "a@clinic.com", "password": "secret-1a", "role": "clinic",
+		"terms_accepted": true, "terms_version": domain.CurrentTermsVersion, "terms_locale": "tr",
 		"clinic": map[string]string{
 			"phone": "+90 555 111 2233", "email": "info@a-clinic.com", "address": "Bağdat Cad. No:1",
 			"hours": "09:00-18:00", "slogan": "Every Smile Matters", "signer_name": "Dr. Ada",
@@ -115,8 +117,9 @@ func TestAuthFlowAndIDOR(t *testing.T) {
 		t.Fatal("api must not write cookies")
 	}
 
-	regP := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]string{
+	regP := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
 		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+		"terms_accepted": true, "terms_version": domain.CurrentTermsVersion,
 	})
 	if regP.Code != http.StatusCreated {
 		t.Fatalf("personal %d %s", regP.Code, regP.Body.String())
@@ -187,5 +190,54 @@ func TestMeRequiresAuth(t *testing.T) {
 	h := newRouter(t)
 	if doJSON(t, h, http.MethodGet, "/auth/me", "", nil).Code != http.StatusUnauthorized {
 		t.Fatal("expected 401")
+	}
+}
+
+func TestTermsEndpointsAndRegisterEnforcement(t *testing.T) {
+	h := newRouter(t)
+
+	// Public GET /auth/terms
+	termsRec := doJSON(t, h, http.MethodGet, "/auth/terms?locale=tr", "", nil)
+	if termsRec.Code != http.StatusOK {
+		t.Fatalf("get terms %d %s", termsRec.Code, termsRec.Body.String())
+	}
+	var doc struct {
+		Version  string `json:"version"`
+		Locale   string `json:"locale"`
+		SHA256   string `json:"sha256"`
+		Sections []struct {
+			ID string `json:"id"`
+		} `json:"sections"`
+	}
+	if err := json.NewDecoder(termsRec.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Version != domain.CurrentTermsVersion || doc.Locale != "tr" || len(doc.SHA256) != 64 || len(doc.Sections) < 4 {
+		t.Fatalf("unexpected terms doc: %+v", doc)
+	}
+
+	// Register without terms_accepted must fail with 422
+	rejectRec := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
+		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+	})
+	if rejectRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422, got %d %s", rejectRec.Code, rejectRec.Body.String())
+	}
+
+	// Register with terms_accepted succeeds, and POST /auth/terms/accept works for authenticated user
+	okRec := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
+		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+		"terms_accepted": true, "terms_version": doc.Version,
+	})
+	if okRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d %s", okRec.Code, okRec.Body.String())
+	}
+	auth := decodeAuth(t, okRec)
+
+	acceptRec := doJSON(t, h, http.MethodPost, "/auth/terms/accept", auth.Tokens.AccessToken, map[string]any{
+		"accepted": true, "version": doc.Version, "locale": "tr",
+	})
+	if acceptRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on accept terms, got %d %s", acceptRec.Code, acceptRec.Body.String())
 	}
 }

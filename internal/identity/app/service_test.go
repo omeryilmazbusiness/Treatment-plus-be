@@ -45,12 +45,14 @@ func newService(t *testing.T) (*app.Service, *mem.Store) {
 }
 
 func TestRegisterClinicAndPersonal(t *testing.T) {
-	svc, _ := newService(t)
+	svc, store := newService(t)
 	ctx := context.Background()
 
 	clinic, err := svc.Register(ctx, app.RegisterInput{
 		Name: "Klinik A", Email: "a@clinic.com", Password: "secret-1a", Role: "clinic",
-		Clinic: app.RequiredClinic("+90 555 111 2233"),
+		Clinic:        app.RequiredClinic("+90 555 111 2233"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion, TermsLocale: "tr",
+		AcceptedIP: "127.0.0.1", UserAgent: "test-agent",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +60,23 @@ func TestRegisterClinicAndPersonal(t *testing.T) {
 	if clinic.Account.User.Role != domain.RoleClinic || clinic.Account.Workspace.Kind != domain.RoleClinic {
 		t.Fatalf("%+v", clinic.Account)
 	}
+	if clinic.Account.Terms.AcceptedVersion != domain.CurrentTermsVersion || clinic.Account.Terms.NeedsReacceptance {
+		t.Fatalf("unexpected terms status %+v", clinic.Account.Terms)
+	}
+	acc, err := store.GetLatestTermsAcceptance(ctx, clinic.Account.User.ID)
+	if err != nil {
+		t.Fatalf("expected recorded terms acceptance: %v", err)
+	}
+	if acc.AcceptedIP != "127.0.0.1" || acc.UserAgent != "test-agent" || len(acc.SHA256) != 64 {
+		t.Fatalf("unexpected acceptance record %+v", acc)
+	}
 	if !strings.Contains(clinic.Tokens.Access, "clinic") {
 		t.Fatalf("token %s", clinic.Tokens.Access)
 	}
 
 	personal, err := svc.Register(ctx, app.RegisterInput{
 		Name: "Dr Ada", Email: "ada@solo.com", Password: "secret-1a", Role: "personal",
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +87,7 @@ func TestRegisterClinicAndPersonal(t *testing.T) {
 
 	if _, err := svc.Register(ctx, app.RegisterInput{
 		Name: "Same Mail", Email: "a@clinic.com", Password: "secret-1a", Role: "personal",
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	}); !errors.Is(err, errx.ErrConflict) {
 		t.Fatalf("expected conflict, got %v", err)
 	}
@@ -85,7 +99,8 @@ func TestRegisterLoginRefreshLogout(t *testing.T) {
 
 	reg, err := svc.Register(ctx, app.RegisterInput{
 		Name: "Klinik A", Email: "a@clinic.com", Password: "secret-1a", Role: "clinic",
-		Clinic: app.RequiredClinic("+90 555 111 2233"),
+		Clinic:        app.RequiredClinic("+90 555 111 2233"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,11 +130,18 @@ func TestRegisterLoginRefreshLogout(t *testing.T) {
 func TestGetWorkspaceIDOR(t *testing.T) {
 	svc, _ := newService(t)
 	ctx := context.Background()
-	a, err := svc.Register(ctx, app.RegisterInput{Name: "Klinik A", Email: "a@clinic.com", Password: "secret-1a", Role: "clinic", Clinic: app.RequiredClinic("+90 555 111 2233")})
+	a, err := svc.Register(ctx, app.RegisterInput{
+		Name: "Klinik A", Email: "a@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 111 2233"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := svc.Register(ctx, app.RegisterInput{Name: "Ada", Email: "b@solo.com", Password: "secret-1b", Role: "personal"})
+	b, err := svc.Register(ctx, app.RegisterInput{
+		Name: "Ada", Email: "b@solo.com", Password: "secret-1b", Role: "personal",
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +166,60 @@ func TestRegisterValidation(t *testing.T) {
 	if _, err := svc.Register(context.Background(), app.RegisterInput{Name: "Klinik A", Email: "a@clinic.com", Password: "secret-1a", Role: "admin"}); !errors.Is(err, errx.ErrInvalid) {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := svc.Register(context.Background(), app.RegisterInput{Name: "Klinik A", Email: "c@clinic.com", Password: "secret-1a", Role: "clinic"}); !errors.Is(err, errx.ErrInvalid) {
+	if _, err := svc.Register(context.Background(), app.RegisterInput{
+		Name: "Klinik A", Email: "c@clinic.com", Password: "secret-1a", Role: "clinic",
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
+	}); !errors.Is(err, errx.ErrInvalid) {
 		t.Fatalf("clinic without phone: %v", err)
+	}
+	if _, err := svc.Register(context.Background(), app.RegisterInput{
+		Name: "Dr Ada", Email: "noterms@solo.com", Password: "secret-1a", Role: "personal",
+		TermsAccepted: false, TermsVersion: domain.CurrentTermsVersion,
+	}); !errors.Is(err, errx.ErrInvalid) {
+		t.Fatalf("expected invalid when terms not accepted, got %v", err)
+	}
+	if _, err := svc.Register(context.Background(), app.RegisterInput{
+		Name: "Dr Ada", Email: "oldver@solo.com", Password: "secret-1a", Role: "personal",
+		TermsAccepted: true, TermsVersion: "0.0.1",
+	}); !errors.Is(err, errx.ErrInvalid) {
+		t.Fatalf("expected invalid when terms version mismatch, got %v", err)
+	}
+}
+
+func TestAcceptTermsForExistingUser(t *testing.T) {
+	svc, store := newService(t)
+	ctx := context.Background()
+
+	// Seed a legacy account with no terms acceptance record
+	userID, wsID := id.New(), id.New()
+	err := store.WithinTx(ctx, func(ctx context.Context, tx app.WriteTx) error {
+		return tx.CreateAccount(ctx, domain.Account{
+			User:      domain.User{ID: userID, Email: "legacy@clinic.com", PasswordHash: "hash:secret-1a"},
+			Workspace: domain.Workspace{ID: wsID, OwnerUserID: userID, Name: "Legacy Clinic", Kind: domain.RoleClinic},
+			Role:      domain.RoleClinic,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsCtx := ctxkey.WithClinicID(ctx, wsID.String())
+	meBefore, err := svc.Me(wsCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !meBefore.Terms.NeedsReacceptance || meBefore.Terms.AcceptedVersion != "" {
+		t.Fatalf("expected legacy user to need reacceptance, got %+v", meBefore.Terms)
+	}
+
+	status, err := svc.AcceptTerms(wsCtx, app.AcceptTermsInput{
+		Accepted: true, Version: domain.CurrentTermsVersion, Locale: "tr",
+		AcceptedIP: "10.0.0.5", UserAgent: "Chrome/130",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.NeedsReacceptance || status.AcceptedVersion != domain.CurrentTermsVersion || status.AcceptedAt == nil {
+		t.Fatalf("unexpected status after accept: %+v", status)
 	}
 }
