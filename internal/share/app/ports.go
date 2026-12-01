@@ -62,6 +62,7 @@ type SharedSituation struct {
 	ToothFindings    []SharedToothFinding `json:"tooth_findings,omitempty"`
 	GeneralDiagnoses []string             `json:"general_diagnoses,omitempty"`
 	Doctor           *SharedDoctor        `json:"doctor,omitempty"`
+	Doctors          []SharedDoctor       `json:"doctors,omitempty"`
 	TemplateID       string               `json:"template_id,omitempty"`
 }
 

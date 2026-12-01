@@ -45,12 +45,13 @@ func (f ToothFinding) Valid() bool {
 
 // Situation is the per-PDF current state: panoramic x-ray + odontogram + general notes (Wise p.8–9).
 type Situation struct {
-	XrayKey          string                `json:"xray_key,omitempty"`
-	ChartTeeth       []string              `json:"chart_teeth,omitempty"`
-	ToothFindings    []ToothFinding        `json:"tooth_findings,omitempty"`
-	GeneralDiagnoses []string              `json:"general_diagnoses,omitempty"`
-	Doctor           *ClinicDoctorSnapshot `json:"doctor,omitempty"`
-	TemplateID       string                `json:"template_id,omitempty"`
+	XrayKey          string                 `json:"xray_key,omitempty"`
+	ChartTeeth       []string               `json:"chart_teeth,omitempty"`
+	ToothFindings    []ToothFinding         `json:"tooth_findings,omitempty"`
+	GeneralDiagnoses []string               `json:"general_diagnoses,omitempty"`
+	Doctor           *ClinicDoctorSnapshot  `json:"doctor,omitempty"`
+	Doctors          []ClinicDoctorSnapshot `json:"doctors,omitempty"`
+	TemplateID       string                 `json:"template_id,omitempty"`
 }
 
 func (s *Situation) UnmarshalJSON(data []byte) error {
@@ -63,6 +64,20 @@ func (s *Situation) UnmarshalJSON(data []byte) error {
 		PhotoKeyCamel string               `json:"photoKey"`
 		Stats         []ClinicStatSnapshot `json:"stats,omitempty"`
 	}
+	toSnap := func(d rawDoctor) ClinicDoctorSnapshot {
+		pk := d.PhotoKey
+		if pk == "" {
+			pk = d.PhotoKeyCamel
+		}
+		return ClinicDoctorSnapshot{
+			Name:     d.Name,
+			Title:    d.Title,
+			Subtitle: d.Subtitle,
+			Bio:      d.Bio,
+			PhotoKey: pk,
+			Stats:    d.Stats,
+		}
+	}
 	type rawSituation struct {
 		XrayKey          string         `json:"xray_key"`
 		XrayKeyCamel     string         `json:"xrayKey"`
@@ -73,6 +88,7 @@ func (s *Situation) UnmarshalJSON(data []byte) error {
 		GeneralDiags     []string       `json:"general_diagnoses"`
 		GeneralDiagsCam  []string       `json:"generalDiagnoses"`
 		Doctor           *rawDoctor     `json:"doctor"`
+		Doctors          []rawDoctor    `json:"doctors"`
 		TemplateID       string         `json:"template_id"`
 		TemplateIDCamel  string         `json:"templateId"`
 	}
@@ -101,20 +117,39 @@ func (s *Situation) UnmarshalJSON(data []byte) error {
 		s.TemplateID = raw.TemplateIDCamel
 	}
 	if raw.Doctor != nil {
-		pk := raw.Doctor.PhotoKey
-		if pk == "" {
-			pk = raw.Doctor.PhotoKeyCamel
-		}
-		s.Doctor = &ClinicDoctorSnapshot{
-			Name:     raw.Doctor.Name,
-			Title:    raw.Doctor.Title,
-			Subtitle: raw.Doctor.Subtitle,
-			Bio:      raw.Doctor.Bio,
-			PhotoKey: pk,
-			Stats:    raw.Doctor.Stats,
+		snap := toSnap(*raw.Doctor)
+		s.Doctor = &snap
+	}
+	if len(raw.Doctors) > 0 {
+		s.Doctors = make([]ClinicDoctorSnapshot, 0, len(raw.Doctors))
+		for _, rd := range raw.Doctors {
+			s.Doctors = append(s.Doctors, toSnap(rd))
 		}
 	}
 	return nil
+}
+
+func normalizeDoctorSnapshot(d ClinicDoctorSnapshot) (ClinicDoctorSnapshot, bool) {
+	name := strings.TrimSpace(d.Name)
+	if name == "" {
+		return ClinicDoctorSnapshot{}, false
+	}
+	var stats []ClinicStatSnapshot
+	for _, st := range d.Stats {
+		v := strings.TrimSpace(st.Value)
+		l := strings.TrimSpace(st.Label)
+		if v != "" || l != "" {
+			stats = append(stats, ClinicStatSnapshot{Value: v, Label: l})
+		}
+	}
+	return ClinicDoctorSnapshot{
+		Name:     name,
+		Title:    strings.TrimSpace(d.Title),
+		Subtitle: strings.TrimSpace(d.Subtitle),
+		Bio:      strings.TrimSpace(d.Bio),
+		PhotoKey: strings.TrimSpace(d.PhotoKey),
+		Stats:    stats,
+	}, true
 }
 
 func (s Situation) Normalize() Situation {
@@ -122,23 +157,27 @@ func (s Situation) Normalize() Situation {
 		XrayKey:    strings.TrimSpace(s.XrayKey),
 		TemplateID: strings.TrimSpace(s.TemplateID),
 	}
-	if s.Doctor != nil && strings.TrimSpace(s.Doctor.Name) != "" {
-		var stats []ClinicStatSnapshot
-		for _, st := range s.Doctor.Stats {
-			v := strings.TrimSpace(st.Value)
-			l := strings.TrimSpace(st.Label)
-			if v != "" || l != "" {
-				stats = append(stats, ClinicStatSnapshot{Value: v, Label: l})
+	seenDoc := map[string]struct{}{}
+	for _, d := range s.Doctors {
+		if norm, ok := normalizeDoctorSnapshot(d); ok {
+			key := strings.ToLower(norm.Name)
+			if _, dup := seenDoc[key]; !dup {
+				seenDoc[key] = struct{}{}
+				out.Doctors = append(out.Doctors, norm)
 			}
 		}
-		out.Doctor = &ClinicDoctorSnapshot{
-			Name:     strings.TrimSpace(s.Doctor.Name),
-			Title:    strings.TrimSpace(s.Doctor.Title),
-			Subtitle: strings.TrimSpace(s.Doctor.Subtitle),
-			Bio:      strings.TrimSpace(s.Doctor.Bio),
-			PhotoKey: strings.TrimSpace(s.Doctor.PhotoKey),
-			Stats:    stats,
+	}
+	if s.Doctor != nil {
+		if norm, ok := normalizeDoctorSnapshot(*s.Doctor); ok {
+			out.Doctor = &norm
+			if len(out.Doctors) == 0 {
+				out.Doctors = []ClinicDoctorSnapshot{norm}
+			}
 		}
+	}
+	if out.Doctor == nil && len(out.Doctors) > 0 {
+		first := out.Doctors[0]
+		out.Doctor = &first
 	}
 	seenTooth := map[string]struct{}{}
 	for _, t := range s.ChartTeeth {

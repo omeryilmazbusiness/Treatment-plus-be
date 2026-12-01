@@ -31,6 +31,7 @@ import (
 	outputpg "github.com/treatment-plus/treatment-plus-be/internal/output/pg"
 	outputs3 "github.com/treatment-plus/treatment-plus-be/internal/output/s3"
 	planapp "github.com/treatment-plus/treatment-plus-be/internal/plan/app"
+	plandomain "github.com/treatment-plus/treatment-plus-be/internal/plan/domain"
 	planhttp "github.com/treatment-plus/treatment-plus-be/internal/plan/http"
 	planpg "github.com/treatment-plus/treatment-plus-be/internal/plan/pg"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/authn"
@@ -396,20 +397,34 @@ func (a *sharePlanAdapter) GetPlanForShare(ctx context.Context, clinicID, planID
 		})
 	}
 
-	var sharedDoc *shareapp.SharedDoctor
-	if p.Situation.Doctor != nil && p.Situation.Doctor.Name != "" {
+	toSharedDoc := func(d plandomain.ClinicDoctorSnapshot) shareapp.SharedDoctor {
 		var docStats []shareapp.SharedStat
-		for _, st := range p.Situation.Doctor.Stats {
+		for _, st := range d.Stats {
 			docStats = append(docStats, shareapp.SharedStat{Value: st.Value, Label: st.Label})
 		}
-		sharedDoc = &shareapp.SharedDoctor{
-			Name:     p.Situation.Doctor.Name,
-			Title:    p.Situation.Doctor.Title,
-			Subtitle: p.Situation.Doctor.Subtitle,
-			Bio:      p.Situation.Doctor.Bio,
-			PhotoKey: p.Situation.Doctor.PhotoKey,
+		return shareapp.SharedDoctor{
+			Name:     d.Name,
+			Title:    d.Title,
+			Subtitle: d.Subtitle,
+			Bio:      d.Bio,
+			PhotoKey: d.PhotoKey,
 			Stats:    docStats,
 		}
+	}
+
+	var sharedDoc *shareapp.SharedDoctor
+	if p.Situation.Doctor != nil && p.Situation.Doctor.Name != "" {
+		sd := toSharedDoc(*p.Situation.Doctor)
+		sharedDoc = &sd
+	}
+	var sharedDocs []shareapp.SharedDoctor
+	for _, d := range p.Situation.Doctors {
+		if d.Name != "" {
+			sharedDocs = append(sharedDocs, toSharedDoc(d))
+		}
+	}
+	if len(sharedDocs) == 0 && sharedDoc != nil {
+		sharedDocs = []shareapp.SharedDoctor{*sharedDoc}
 	}
 
 	return shareapp.SharedPlanData{
@@ -432,6 +447,7 @@ func (a *sharePlanAdapter) GetPlanForShare(ctx context.Context, clinicID, planID
 			ToothFindings:    findings,
 			GeneralDiagnoses: p.Situation.GeneralDiagnoses,
 			Doctor:           sharedDoc,
+			Doctors:          sharedDocs,
 			TemplateID:       p.Situation.TemplateID,
 		},
 		Visits:         visits,

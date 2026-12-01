@@ -361,8 +361,13 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 		if err != nil {
 			return domain.Plan{}, err
 		}
-		if sit.Doctor == nil && current.Situation.Doctor != nil {
-			sit.Doctor = current.Situation.Doctor
+		if sit.Doctor == nil && len(sit.Doctors) == 0 {
+			if current.Situation.Doctor != nil {
+				sit.Doctor = current.Situation.Doctor
+			}
+			if len(current.Situation.Doctors) > 0 {
+				sit.Doctors = current.Situation.Doctors
+			}
 		}
 		if sit.TemplateID == "" && current.Situation.TemplateID != "" {
 			sit.TemplateID = current.Situation.TemplateID

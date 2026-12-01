@@ -160,7 +160,22 @@ func (s *Service) GetUltimatePlan(ctx context.Context, rawToken string) (Ultimat
 	if err != nil {
 		return UltimatePlanDTO{}, err
 	}
-	if planData.Situation.Doctor != nil && planData.Situation.Doctor.Name != "" {
+	if len(planData.Situation.Doctors) > 0 {
+		first := planData.Situation.Doctors[0]
+		clinicData.Doctor = first
+		names := make([]string, 0, len(planData.Situation.Doctors))
+		for _, d := range planData.Situation.Doctors {
+			if d.Name != "" {
+				names = append(names, d.Name)
+			}
+		}
+		if len(names) > 0 {
+			clinicData.SignerName = strings.Join(names, ", ")
+		}
+		if first.Title != "" {
+			clinicData.SignerTitle = first.Title
+		}
+	} else if planData.Situation.Doctor != nil && planData.Situation.Doctor.Name != "" {
 		clinicData.Doctor = *planData.Situation.Doctor
 		clinicData.SignerName = planData.Situation.Doctor.Name
 		if planData.Situation.Doctor.Title != "" {
