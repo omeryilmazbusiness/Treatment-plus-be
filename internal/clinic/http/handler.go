@@ -60,9 +60,11 @@ type settingsResponse struct {
 	MapURL      string                   `json:"map_url"`
 	Intro       string                   `json:"intro"`
 	Legal       string                   `json:"legal"`
-	AboutText   string                   `json:"about_text"`
-	AboutKey    string                   `json:"about_key"`
-	WelcomeBody string                   `json:"welcome_body"`
+	AboutText      string                   `json:"about_text"`
+	AboutKey       string                   `json:"about_key"`
+	CoordinatorKey string                   `json:"coordinator_key"`
+	SmileResultKey string                   `json:"smile_result_key"`
+	WelcomeBody    string                   `json:"welcome_body"`
 	SignerName  string                   `json:"signer_name"`
 	SignerTitle string                   `json:"signer_title"`
 	Highlights  []domain.Stat            `json:"highlights"`
@@ -95,9 +97,11 @@ type patchSettingsRequest struct {
 	MapURL      *string                   `json:"map_url"`
 	Intro       *string                   `json:"intro"`
 	Legal       *string                   `json:"legal"`
-	AboutText   *string                   `json:"about_text"`
-	AboutKey    *string                   `json:"about_key"`
-	WelcomeBody *string                   `json:"welcome_body"`
+	AboutText      *string                   `json:"about_text"`
+	AboutKey       *string                   `json:"about_key"`
+	CoordinatorKey *string                   `json:"coordinator_key"`
+	SmileResultKey *string                   `json:"smile_result_key"`
+	WelcomeBody    *string                   `json:"welcome_body"`
 	SignerName  *string                   `json:"signer_name"`
 	SignerTitle *string                   `json:"signer_title"`
 	Highlights  *[]domain.Stat            `json:"highlights"`
@@ -183,9 +187,11 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 		MapURL:      req.MapURL,
 		Intro:       req.Intro,
 		Legal:       req.Legal,
-		AboutText:   req.AboutText,
-		AboutKey:    req.AboutKey,
-		WelcomeBody: req.WelcomeBody,
+		AboutText:      req.AboutText,
+		AboutKey:       req.AboutKey,
+		CoordinatorKey: req.CoordinatorKey,
+		SmileResultKey: req.SmileResultKey,
+		WelcomeBody:    req.WelcomeBody,
 		SignerName:  req.SignerName,
 		SignerTitle: req.SignerTitle,
 		Highlights:  req.Highlights,
@@ -242,9 +248,11 @@ func toSettingsResponse(s domain.Settings) settingsResponse {
 		MapURL:      s.MapURL,
 		Intro:       s.Intro,
 		Legal:       s.Legal,
-		AboutText:   s.AboutText,
-		AboutKey:    s.AboutKey,
-		WelcomeBody: s.WelcomeBody,
+		AboutText:      s.AboutText,
+		AboutKey:       s.AboutKey,
+		CoordinatorKey: s.CoordinatorKey,
+		SmileResultKey: s.SmileResultKey,
+		WelcomeBody:    s.WelcomeBody,
 		SignerName:  s.SignerName,
 		SignerTitle: s.SignerTitle,
 		Highlights:  highlights,

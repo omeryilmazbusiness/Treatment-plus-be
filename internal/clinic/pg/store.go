@@ -40,6 +40,7 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 			logoKey, coverKey, phone, email, website string
 			address, hours, mapURL, intro, legal     string
 			aboutText, aboutKey, welcomeBody         string
+			coordinatorKey, smileResultKey           string
 			signerName, signerTitle                  string
 			highlightsJSON, doctorJSON, labJSON      []byte
 			awardsJSON, hotelJSON                    []byte
@@ -52,7 +53,8 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 		row := tx.QueryRow(ctx, `
 			SELECT workspace_id, name, slogan, locale, currency, palette,
 			       logo_key, cover_image_key, phone, email, website, address, hours,
-			       map_url, intro, legal, about_text, about_image_key, welcome_body,
+			       map_url, intro, legal, about_text, about_image_key,
+			       coordinator_image_key, smile_result_image_key, welcome_body,
 			       signer_name, signer_title,
 			       highlights_json, doctor_json, lab_json, awards_json, hotel_json,
 			       team_json, reviews_json, before_after_json, cta_json,
@@ -64,7 +66,8 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 		err := row.Scan(
 			&wsUUID, &name, &slogan, &locale, &currency, &palette,
 			&logoKey, &coverKey, &phone, &email, &website, &address, &hours,
-			&mapURL, &intro, &legal, &aboutText, &aboutKey, &welcomeBody,
+			&mapURL, &intro, &legal, &aboutText, &aboutKey,
+			&coordinatorKey, &smileResultKey, &welcomeBody,
 			&signerName, &signerTitle,
 			&highlightsJSON, &doctorJSON, &labJSON, &awardsJSON, &hotelJSON,
 			&teamJSON, &reviewsJSON, &beforeAfterJSON, &ctaJSON,
@@ -111,9 +114,11 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 			MapURL:      mapURL,
 			Intro:       intro,
 			Legal:       legal,
-			AboutText:   aboutText,
-			AboutKey:    aboutKey,
-			WelcomeBody: welcomeBody,
+			AboutText:      aboutText,
+			AboutKey:       aboutKey,
+			CoordinatorKey: coordinatorKey,
+			SmileResultKey: smileResultKey,
+			WelcomeBody:    welcomeBody,
 			SignerName:  signerName,
 			SignerTitle: signerTitle,
 			Highlights:  decodeJSON[[]domain.Stat](highlightsJSON),
@@ -201,7 +206,8 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 			INSERT INTO tp_clinic_settings (
 				workspace_id, name, slogan, locale, currency, palette,
 				logo_key, cover_image_key, phone, email, website, address, hours,
-				map_url, intro, legal, about_text, about_image_key, welcome_body,
+				map_url, intro, legal, about_text, about_image_key,
+				coordinator_image_key, smile_result_image_key, welcome_body,
 				signer_name, signer_title,
 				highlights_json, doctor_json, lab_json, awards_json, hotel_json,
 				team_json, reviews_json, before_after_json, cta_json,
@@ -209,11 +215,12 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 			) VALUES (
 				$1, $2, $3, $4, $5, $6,
 				$7, $8, $9, $10, $11, $12, $13,
-				$14, $15, $16, $17, $18, $19,
-				$20, $21,
-				$22, $23, $24, $25, $26,
-				$27, $28, $29, $30,
-				$31, $32
+				$14, $15, $16, $17, $18,
+				$19, $20, $21,
+				$22, $23,
+				$24, $25, $26, $27, $28,
+				$29, $30, $31, $32,
+				$33, $34
 			)
 			ON CONFLICT (workspace_id) DO UPDATE SET
 				name = EXCLUDED.name,
@@ -233,6 +240,8 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 				legal = EXCLUDED.legal,
 				about_text = EXCLUDED.about_text,
 				about_image_key = EXCLUDED.about_image_key,
+				coordinator_image_key = EXCLUDED.coordinator_image_key,
+				smile_result_image_key = EXCLUDED.smile_result_image_key,
 				welcome_body = EXCLUDED.welcome_body,
 				signer_name = EXCLUDED.signer_name,
 				signer_title = EXCLUDED.signer_title,
@@ -267,6 +276,8 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 			settings.Legal,
 			settings.AboutText,
 			settings.AboutKey,
+			settings.CoordinatorKey,
+			settings.SmileResultKey,
 			settings.WelcomeBody,
 			settings.SignerName,
 			settings.SignerTitle,

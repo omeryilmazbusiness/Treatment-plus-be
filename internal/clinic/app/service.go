@@ -53,9 +53,11 @@ type UpdateSettingsInput struct {
 	MapURL      *string
 	Intro       *string
 	Legal       *string
-	AboutText   *string
-	AboutKey    *string
-	WelcomeBody *string
+	AboutText      *string
+	AboutKey       *string
+	CoordinatorKey *string
+	SmileResultKey *string
+	WelcomeBody    *string
 	SignerName  *string
 	SignerTitle *string
 	Highlights  *[]domain.Stat
@@ -136,6 +138,8 @@ func (s *Service) UpdateSettings(ctx context.Context, workspaceID id.ID, input U
 	set(&current.Legal, input.Legal)
 	set(&current.AboutText, input.AboutText)
 	set(&current.AboutKey, input.AboutKey)
+	set(&current.CoordinatorKey, input.CoordinatorKey)
+	set(&current.SmileResultKey, input.SmileResultKey)
 	set(&current.WelcomeBody, input.WelcomeBody)
 	set(&current.SignerName, input.SignerName)
 	set(&current.SignerTitle, input.SignerTitle)

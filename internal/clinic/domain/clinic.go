@@ -119,9 +119,11 @@ type Settings struct {
 	MapURL      string
 	Intro       string
 	Legal       string
-	AboutText   string
-	AboutKey    string
-	WelcomeBody string
+	AboutText      string
+	AboutKey       string
+	CoordinatorKey string
+	SmileResultKey string
+	WelcomeBody    string
 	SignerName  string
 	SignerTitle string
 	Highlights  []Stat

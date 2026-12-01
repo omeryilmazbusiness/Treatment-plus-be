@@ -166,9 +166,11 @@ type SharedClinicData struct {
 	MapURL      string                  `json:"map_url"`
 	Intro       string                  `json:"intro"`
 	Legal       string                  `json:"legal"`
-	AboutText   string                  `json:"about_text"`
-	AboutKey    string                  `json:"about_key"`
-	WelcomeBody string                  `json:"welcome_body"`
+	AboutText      string                  `json:"about_text"`
+	AboutKey       string                  `json:"about_key"`
+	CoordinatorKey string                  `json:"coordinator_key"`
+	SmileResultKey string                  `json:"smile_result_key"`
+	WelcomeBody    string                  `json:"welcome_body"`
 	SignerName  string                  `json:"signer_name"`
 	SignerTitle string                  `json:"signer_title"`
 	Highlights  []SharedStat            `json:"highlights"`
