@@ -501,7 +501,7 @@ func renderWelcome(planWelcome, clinicWelcome string) string {
 	}
 	return fmt.Sprintf(`
         <section class="glass-card rounded-[2rem] p-6 space-y-2 border-l-4 border-cyan-400">
-            <h3 class="text-sm font-bold text-white uppercase tracking-wider text-cyan-400">Hekiminizden Mesaj</h3>
+            <h3 class="text-sm font-bold text-white uppercase tracking-wider text-cyan-400">Kliniğimizden Mesaj</h3>
             <p class="text-sm text-gray-300 font-light leading-relaxed">%s</p>
         </section>`, escape(text))
 }
