@@ -181,6 +181,8 @@ type Plan struct {
 	TotalsDiscount     int64          `json:"totals_discount"`
 	TotalsGrand        int64          `json:"totals_grand"`
 	SnapshotJSON       any            `json:"snapshot_json,omitempty"`
+	PDFQuotaChargedAt  *time.Time     `json:"pdf_quota_charged_at,omitempty"`
+	WebQuotaChargedAt  *time.Time     `json:"web_quota_charged_at,omitempty"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
 

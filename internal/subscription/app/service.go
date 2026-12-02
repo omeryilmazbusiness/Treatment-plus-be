@@ -40,16 +40,19 @@ type SubscriptionSummaryDTO struct {
 	CurrentPeriodStart time.Time               `json:"current_period_start"`
 	CurrentPeriodEnd   time.Time               `json:"current_period_end"`
 	DaysRemaining      int                     `json:"days_remaining"`
-	CancelAtPeriodEnd  bool                    `json:"cancel_at_period_end"`
-	PlansCreatedCount  int                     `json:"plans_created_count"`
-	UsagePeriodStart   time.Time               `json:"usage_period_start"`
-	UsagePeriodEnd     time.Time               `json:"usage_period_end"`
-	UsageDaysRemaining int                     `json:"usage_days_remaining"`
-	PlanQuota          int                     `json:"plan_quota"`
-	QuotaRemaining     int                     `json:"quota_remaining"`
-	AllowsClassic      bool                    `json:"allows_classic"`
-	AllowsUltimate     bool                    `json:"allows_ultimate"`
-	Plan               domain.SubscriptionPlan `json:"plan"`
+	CancelAtPeriodEnd            bool                    `json:"cancel_at_period_end"`
+	PlansCreatedCount            int                     `json:"plans_created_count"`
+	WebPresentationsCreatedCount int                     `json:"web_presentations_created_count"`
+	UsagePeriodStart             time.Time               `json:"usage_period_start"`
+	UsagePeriodEnd               time.Time               `json:"usage_period_end"`
+	UsageDaysRemaining           int                     `json:"usage_days_remaining"`
+	PlanQuota                    int                     `json:"plan_quota"`
+	QuotaRemaining               int                     `json:"quota_remaining"`
+	WebPresentationQuota         int                     `json:"web_presentation_quota"`
+	WebQuotaRemaining            int                     `json:"web_quota_remaining"`
+	AllowsClassic                bool                    `json:"allows_classic"`
+	AllowsUltimate               bool                    `json:"allows_ultimate"`
+	Plan                         domain.SubscriptionPlan `json:"plan"`
 }
 
 func (s *Service) GetCurrentSubscription(ctx context.Context, clinicID id.ID) (SubscriptionSummaryDTO, error) {
@@ -73,16 +76,19 @@ func (s *Service) GetCurrentSubscription(ctx context.Context, clinicID id.ID) (S
 		CurrentPeriodStart: sub.CurrentPeriodStart,
 		CurrentPeriodEnd:   sub.CurrentPeriodEnd,
 		DaysRemaining:      daysRem,
-		CancelAtPeriodEnd:  sub.CancelAtPeriodEnd,
-		PlansCreatedCount:  sub.PlansCreatedCount,
-		UsagePeriodStart:   sub.UsagePeriodStart,
-		UsagePeriodEnd:     sub.UsagePeriodEnd(),
-		UsageDaysRemaining: daysUntil(now, sub.UsagePeriodEnd()),
-		PlanQuota:          sub.Plan.PlanQuota,
-		QuotaRemaining:     sub.QuotaRemaining(),
-		AllowsClassic:      sub.Plan.Tier.AllowsClassic(),
-		AllowsUltimate:     sub.Plan.Tier.AllowsUltimate(),
-		Plan:               sub.Plan,
+		CancelAtPeriodEnd:            sub.CancelAtPeriodEnd,
+		PlansCreatedCount:            sub.PlansCreatedCount,
+		WebPresentationsCreatedCount: sub.WebPresentationsCreatedCount,
+		UsagePeriodStart:             sub.UsagePeriodStart,
+		UsagePeriodEnd:               sub.UsagePeriodEnd(),
+		UsageDaysRemaining:           daysUntil(now, sub.UsagePeriodEnd()),
+		PlanQuota:                    sub.Plan.PlanQuota,
+		QuotaRemaining:               sub.QuotaRemaining(),
+		WebPresentationQuota:         sub.Plan.WebPresentationQuota,
+		WebQuotaRemaining:            sub.WebQuotaRemaining(),
+		AllowsClassic:                sub.Plan.Tier.AllowsClassic(),
+		AllowsUltimate:               sub.Plan.Tier.AllowsUltimate(),
+		Plan:                         sub.Plan,
 	}, nil
 }
 
@@ -255,6 +261,81 @@ func (s *Service) RecordPlanUsage(ctx context.Context, clinicID id.ID) error {
 		return err
 	}
 	return s.store.IncrementPlanCount(ctx, clinicID)
+}
+
+// CanCreateDraft verifies that the clinic has an active subscription and allows the requested plan kind
+// without consuming PDF quota (PDF quota is enforced and deducted when the plan is locked/ready).
+func (s *Service) CanCreateDraft(ctx context.Context, clinicID id.ID, kind string) error {
+	if clinicID.IsZero() {
+		return errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+	sub, err := s.loadRolled(ctx, clinicID)
+	if err != nil {
+		return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+	}
+	if !sub.IsActive(s.clock.Now()) {
+		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create plans", errx.ErrForbidden)
+	}
+	if !sub.AllowsKind(kind) {
+		return errx.New("upgrade_required", "ultimate subscription tier required for interactive 3D presentations", errx.ErrForbidden)
+	}
+	return nil
+}
+
+// CanUsePDFQuota verifies that the clinic has an active subscription and remaining monthly PDF quota.
+func (s *Service) CanUsePDFQuota(ctx context.Context, clinicID id.ID) error {
+	if clinicID.IsZero() {
+		return errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+	sub, err := s.loadRolled(ctx, clinicID)
+	if err != nil {
+		return errx.New("subscription_required", "active subscription required to generate PDF presentations", errx.ErrForbidden)
+	}
+	if !sub.IsActive(s.clock.Now()) {
+		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to generate PDFs", errx.ErrForbidden)
+	}
+	if sub.IsQuotaExceeded() {
+		return errx.New("quota_exceeded", "Aylık PDF hakkınız doldu. Ek PDF paketi satın alabilir veya yeni dönem başlangıcını bekleyebilirsiniz.", errx.ErrForbidden)
+	}
+	return nil
+}
+
+// RecordPDFUsage increments the monthly PDF usage counter.
+func (s *Service) RecordPDFUsage(ctx context.Context, clinicID id.ID) error {
+	return s.RecordPlanUsage(ctx, clinicID)
+}
+
+// CanCreateWebPresentation verifies that the clinic has an active subscription, tier access,
+// and remaining monthly web presentation quota.
+func (s *Service) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) error {
+	if clinicID.IsZero() {
+		return errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+	sub, err := s.loadRolled(ctx, clinicID)
+	if err != nil {
+		return errx.New("subscription_required", "active subscription required to create web presentations", errx.ErrForbidden)
+	}
+	if !sub.IsActive(s.clock.Now()) {
+		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create web presentations", errx.ErrForbidden)
+	}
+	if !sub.Plan.HasPatientPortal && !sub.Plan.Tier.AllowsUltimate() {
+		return errx.New("upgrade_required", "İnteraktif web sunumu oluşturmak için Professional paketine yükseltmeniz gerekir.", errx.ErrForbidden)
+	}
+	if sub.IsWebQuotaExceeded() {
+		return errx.New("web_quota_exceeded", "Aylık web sunumu hakkınız doldu. Yeni dönem başlangıcını bekleyebilir veya destek ile iletişime geçebilirsiniz.", errx.ErrForbidden)
+	}
+	return nil
+}
+
+// RecordWebPresentationUsage increments the monthly web presentation usage counter.
+func (s *Service) RecordWebPresentationUsage(ctx context.Context, clinicID id.ID) error {
+	if clinicID.IsZero() {
+		return errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+	if _, err := s.loadRolled(ctx, clinicID); err != nil {
+		return err
+	}
+	return s.store.IncrementWebPresentationCount(ctx, clinicID)
 }
 
 type SubmitDemoInput struct {

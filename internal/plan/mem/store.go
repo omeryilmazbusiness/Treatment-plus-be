@@ -217,24 +217,49 @@ func (s *Store) ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, 
 	return nil
 }
 
-func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) error {
+func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := denyWrite(ctx, wsID); err != nil {
-		return err
+		return false, err
 	}
 	row, ok := s.plans[planID]
 	if !ok || row.plan.WorkspaceID != wsID {
-		return errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
+		return false, errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
 	}
 	if row.plan.Status != domain.StatusDraft {
-		return nil // already ready or past draft (idempotent)
+		return false, nil // already ready or past draft (idempotent)
+	}
+	now := time.Now().UTC()
+	chargedNow := row.plan.PDFQuotaChargedAt == nil
+	if chargedNow {
+		row.plan.PDFQuotaChargedAt = &now
 	}
 	row.plan.Status = domain.StatusReady
 	row.snapshot = append([]byte(nil), snapshotJSON...)
-	row.plan.UpdatedAt = time.Now().UTC()
+	row.plan.UpdatedAt = now
 	s.plans[planID] = row
-	return nil
+	return chargedNow, nil
+}
+
+func (s *Store) MarkWebQuotaCharged(ctx context.Context, wsID id.ID, planID id.ID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := denyWrite(ctx, wsID); err != nil {
+		return false, err
+	}
+	row, ok := s.plans[planID]
+	if !ok || row.plan.WorkspaceID != wsID {
+		return false, errx.ErrNotFound
+	}
+	if row.plan.WebQuotaChargedAt != nil {
+		return false, nil
+	}
+	now := time.Now().UTC()
+	row.plan.WebQuotaChargedAt = &now
+	row.plan.UpdatedAt = now
+	s.plans[planID] = row
+	return true, nil
 }
 
 func (s *Store) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) error {

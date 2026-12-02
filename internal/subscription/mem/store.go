@@ -47,19 +47,20 @@ func New() *Store {
 		CreatedAt:       now,
 	}
 	s.plans["ultimate_monthly"] = domain.SubscriptionPlan{
-		ID:                  "ultimate_monthly",
-		Tier:                domain.TierUltimate,
-		Name:                "Professional (Monthly)",
-		BillingInterval:     domain.IntervalMonth,
-		PriceCents:          10000,
-		Currency:            "USD",
-		PlanQuota:           80,
-		Has3DViz:            true,
-		HasPatientPortal:    true,
-		HasTelemetry:        true,
-		HasDigitalSignature: true,
-		IsActive:            true,
-		CreatedAt:           now,
+		ID:                   "ultimate_monthly",
+		Tier:                 domain.TierUltimate,
+		Name:                 "Professional (Monthly)",
+		BillingInterval:      domain.IntervalMonth,
+		PriceCents:           10000,
+		Currency:             "USD",
+		PlanQuota:            80,
+		WebPresentationQuota: 20,
+		Has3DViz:             true,
+		HasPatientPortal:     true,
+		HasTelemetry:         true,
+		HasDigitalSignature:  true,
+		IsActive:             true,
+		CreatedAt:            now,
 	}
 	s.plans["ultimate_yearly"] = domain.SubscriptionPlan{
 		ID:                   "ultimate_yearly",
@@ -69,6 +70,7 @@ func New() *Store {
 		PriceCents:           100000,
 		Currency:             "USD",
 		PlanQuota:            80,
+		WebPresentationQuota: 20,
 		Has3DViz:             true,
 		HasPatientPortal:     true,
 		HasTelemetry:         true,
@@ -134,6 +136,19 @@ func (s *Store) IncrementPlanCount(ctx context.Context, clinicID id.ID) error {
 	return nil
 }
 
+func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sub, ok := s.subs[clinicID]
+	if !ok {
+		return errx.New("subscription_not_found", "clinic has no active subscription", errx.ErrNotFound)
+	}
+	sub.WebPresentationsCreatedCount++
+	s.subs[clinicID] = sub
+	return nil
+}
+
 func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,6 +158,7 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 		return errx.New("subscription_not_found", "clinic has no active subscription", errx.ErrNotFound)
 	}
 	sub.PlansCreatedCount = 0
+	sub.WebPresentationsCreatedCount = 0
 	sub.UsagePeriodStart = periodStart
 	s.subs[clinicID] = sub
 	return nil

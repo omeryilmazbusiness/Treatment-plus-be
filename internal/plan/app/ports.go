@@ -83,8 +83,9 @@ type Encrypter interface {
 }
 
 type SubscriptionEnforcer interface {
-	CanCreatePlan(ctx context.Context, wsID id.ID, kind string) error
-	RecordPlanUsage(ctx context.Context, wsID id.ID) error
+	CanCreateDraft(ctx context.Context, wsID id.ID, kind string) error
+	CanUsePDFQuota(ctx context.Context, wsID id.ID) error
+	RecordPDFUsage(ctx context.Context, wsID id.ID) error
 }
 
 type MediaUploader interface {
@@ -106,6 +107,7 @@ type PlanStore interface {
 	ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, visits []domain.Visit) error
 	ReplaceItems(ctx context.Context, wsID id.ID, planID id.ID, items []domain.Item, totals domain.Totals) error
 	ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, discounts []domain.Discount, totals domain.Totals) error
-	SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) error
+	SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) (chargedPDFNow bool, err error)
 	ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) error
+	MarkWebQuotaCharged(ctx context.Context, wsID id.ID, planID id.ID) (chargedWebNow bool, err error)
 }

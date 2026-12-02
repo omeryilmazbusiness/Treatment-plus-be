@@ -2,12 +2,14 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/share/app"
 	"github.com/treatment-plus/treatment-plus-be/internal/share/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/share/mem"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
 
@@ -206,5 +208,85 @@ func TestService_VizOnlyScopeRestriction(t *testing.T) {
 	// Non-viz telemetry MUST be forbidden
 	if err := svc.RecordEvent(ctx, res.Token, domain.EventOpened, nil); err == nil {
 		t.Fatalf("expected EventOpened to be forbidden for viz_only token")
+	}
+}
+
+type fakeWebQuota struct {
+	limit int
+	used  int
+}
+
+func (f *fakeWebQuota) CanCreateWebPresentation(_ context.Context, _ id.ID) error {
+	if f.used >= f.limit {
+		return errx.New("web_quota_exceeded", "web quota exceeded", errx.ErrForbidden)
+	}
+	return nil
+}
+
+func (f *fakeWebQuota) RecordWebPresentationUsage(_ context.Context, _ id.ID) error {
+	f.used++
+	return nil
+}
+
+type fakeWebTracker struct {
+	charged map[id.ID]bool
+}
+
+func (f *fakeWebTracker) IsWebQuotaCharged(_ context.Context, _, planID id.ID) (bool, error) {
+	return f.charged[planID], nil
+}
+
+func (f *fakeWebTracker) MarkWebQuotaCharged(_ context.Context, _, planID id.ID) (bool, error) {
+	if f.charged[planID] {
+		return false, nil
+	}
+	f.charged[planID] = true
+	return true, nil
+}
+
+func TestService_WebPresentationQuotaPerPlan(t *testing.T) {
+	ctx := context.Background()
+	store := mem.New()
+	clinicID := id.New()
+	plan1 := id.New()
+	plan2 := id.New()
+
+	quota := &fakeWebQuota{limit: 1}
+	tracker := &fakeWebTracker{charged: map[id.ID]bool{}}
+
+	svc := app.NewService(store, &fakePlanReader{}, &fakeClinicReader{}, &fakeVizReader{}, &fakePDFReader{}, "http://localhost:8080")
+	svc.WithWebQuota(quota, tracker)
+
+	// viz_only link (used for PDF 3D QR) must NOT consume web presentation quota
+	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan1, 24*time.Hour, domain.ScopeVizOnly); err != nil {
+		t.Fatalf("viz_only link failed: %v", err)
+	}
+	if quota.used != 0 {
+		t.Fatalf("expected 0 web usage after viz_only link, got %d", quota.used)
+	}
+
+	// First full web presentation link for plan1 consumes 1
+	res1, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan1, 24*time.Hour, domain.ScopeFull)
+	if err != nil {
+		t.Fatalf("first full link failed: %v", err)
+	}
+	if quota.used != 1 {
+		t.Fatalf("expected 1 web usage after first full link, got %d", quota.used)
+	}
+
+	// Revoke and re-create full link for the same plan1 must NOT consume again
+	if err := svc.RevokeShareLink(ctx, clinicID, res1.Link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan1, 24*time.Hour, domain.ScopeFull); err != nil {
+		t.Fatalf("re-creating full link for same plan should succeed without charging again: %v", err)
+	}
+	if quota.used != 1 {
+		t.Fatalf("expected web usage to remain 1, got %d", quota.used)
+	}
+
+	// Creating full link for a different plan2 fails when quota is exhausted
+	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan2, 24*time.Hour, domain.ScopeFull); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for plan2 when web quota exhausted, got %v", err)
 	}
 }

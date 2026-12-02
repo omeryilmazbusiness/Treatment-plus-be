@@ -28,7 +28,7 @@ func New(pool *pgxpool.Pool) *Store {
 func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, tier, name, description, billing_interval, price_cents, currency,
-		       plan_quota, has_3d_viz, has_patient_portal, has_telemetry,
+		       plan_quota, web_presentation_quota, has_3d_viz, has_patient_portal, has_telemetry,
 		       has_digital_signature, has_onboarding_session, features, is_active, created_at
 		FROM tp_subscription_plans
 		WHERE is_active = true
@@ -47,7 +47,7 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 		)
 		if err := rows.Scan(
 			&p.ID, &p.Tier, &p.Name, &p.Description, &p.BillingInterval, &p.PriceCents, &p.Currency,
-			&p.PlanQuota, &p.Has3DViz, &p.HasPatientPortal, &p.HasTelemetry,
+			&p.PlanQuota, &p.WebPresentationQuota, &p.Has3DViz, &p.HasPatientPortal, &p.HasTelemetry,
 			&p.HasDigitalSignature, &p.HasOnboardingSession, &featuresJSON, &p.IsActive, &p.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -67,13 +67,13 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 	)
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, tier, name, description, billing_interval, price_cents, currency,
-		       plan_quota, has_3d_viz, has_patient_portal, has_telemetry,
+		       plan_quota, web_presentation_quota, has_3d_viz, has_patient_portal, has_telemetry,
 		       has_digital_signature, has_onboarding_session, features, is_active, created_at
 		FROM tp_subscription_plans
 		WHERE id = $1
 	`, planID).Scan(
 		&p.ID, &p.Tier, &p.Name, &p.Description, &p.BillingInterval, &p.PriceCents, &p.Currency,
-		&p.PlanQuota, &p.Has3DViz, &p.HasPatientPortal, &p.HasTelemetry,
+		&p.PlanQuota, &p.WebPresentationQuota, &p.Has3DViz, &p.HasPatientPortal, &p.HasTelemetry,
 		&p.HasDigitalSignature, &p.HasOnboardingSession, &featuresJSON, &p.IsActive, &p.CreatedAt,
 	)
 	if err != nil {
@@ -108,9 +108,9 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 			SELECT cs.id, cs.workspace_id, cs.plan_id, cs.status,
 			       cs.current_period_start, cs.current_period_end,
 			       cs.cancel_at_period_end, cs.canceled_at, cs.plans_created_count,
-			       cs.usage_period_start, cs.created_at, cs.updated_at,
+			       cs.web_presentations_created_count, cs.usage_period_start, cs.created_at, cs.updated_at,
 			       sp.id, sp.tier, sp.name, sp.description, sp.billing_interval,
-			       sp.price_cents, sp.currency, sp.plan_quota, sp.has_3d_viz,
+			       sp.price_cents, sp.currency, sp.plan_quota, sp.web_presentation_quota, sp.has_3d_viz,
 			       sp.has_patient_portal, sp.has_telemetry, sp.has_digital_signature,
 			       sp.has_onboarding_session, sp.features, sp.is_active, sp.created_at
 			FROM tp_clinic_subscriptions cs
@@ -122,9 +122,9 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 			&subIDUUID, &wsUUID, &out.PlanID, &out.Status,
 			&out.CurrentPeriodStart, &out.CurrentPeriodEnd,
 			&out.CancelAtPeriodEnd, &canceledAt, &out.PlansCreatedCount,
-			&out.UsagePeriodStart, &out.CreatedAt, &out.UpdatedAt,
+			&out.WebPresentationsCreatedCount, &out.UsagePeriodStart, &out.CreatedAt, &out.UpdatedAt,
 			&out.Plan.ID, &out.Plan.Tier, &out.Plan.Name, &out.Plan.Description, &out.Plan.BillingInterval,
-			&out.Plan.PriceCents, &out.Plan.Currency, &out.Plan.PlanQuota, &out.Plan.Has3DViz,
+			&out.Plan.PriceCents, &out.Plan.Currency, &out.Plan.PlanQuota, &out.Plan.WebPresentationQuota, &out.Plan.Has3DViz,
 			&out.Plan.HasPatientPortal, &out.Plan.HasTelemetry, &out.Plan.HasDigitalSignature,
 			&out.Plan.HasOnboardingSession, &featuresJSON, &out.Plan.IsActive, &out.Plan.CreatedAt,
 		)
@@ -155,9 +155,10 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO tp_clinic_subscriptions (
 				id, workspace_id, plan_id, status, current_period_start, current_period_end,
-				cancel_at_period_end, canceled_at, plans_created_count, usage_period_start, created_at, updated_at
+				cancel_at_period_end, canceled_at, plans_created_count, web_presentations_created_count,
+				usage_period_start, created_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 			)
 			ON CONFLICT (workspace_id) DO UPDATE SET
 				plan_id = EXCLUDED.plan_id,
@@ -177,6 +178,7 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 			sub.CancelAtPeriodEnd,
 			sub.CanceledAt,
 			sub.PlansCreatedCount,
+			sub.WebPresentationsCreatedCount,
 			nonZeroTime(sub.UsagePeriodStart, sub.CreatedAt),
 			sub.CreatedAt,
 			sub.UpdatedAt,
@@ -212,6 +214,27 @@ func (s *Store) IncrementPlanCount(ctx context.Context, clinicID id.ID) error {
 	})
 }
 
+func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.ID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := rls.Apply(ctx, tx); err != nil {
+			return err
+		}
+
+		tag, err := tx.Exec(ctx, `
+			UPDATE tp_clinic_subscriptions
+			SET web_presentations_created_count = web_presentations_created_count + 1, updated_at = now()
+			WHERE workspace_id = $1
+		`, toUUID(clinicID))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errx.New("subscription_not_found", "subscription not found", errx.ErrNotFound)
+		}
+		return nil
+	})
+}
+
 func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
@@ -220,7 +243,7 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 
 		tag, err := tx.Exec(ctx, `
 			UPDATE tp_clinic_subscriptions
-			SET plans_created_count = 0, usage_period_start = $2, updated_at = now()
+			SET plans_created_count = 0, web_presentations_created_count = 0, usage_period_start = $2, updated_at = now()
 			WHERE workspace_id = $1
 		`, toUUID(clinicID), periodStart)
 		if err != nil {

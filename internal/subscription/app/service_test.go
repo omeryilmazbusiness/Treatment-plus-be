@@ -157,3 +157,61 @@ func TestSubscriptionService_MonthlyAllowanceResets(t *testing.T) {
 		t.Fatalf("expected plan creation after reset, got %v", err)
 	}
 }
+
+func TestSubscriptionService_WebPresentationQuota(t *testing.T) {
+	ctx := context.Background()
+	store := mem.New()
+	start := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
+	clinicID := id.New()
+
+	svc := app.NewService(store, clock.Fixed{T: start})
+
+	// Classic tier does not include web presentations
+	sub, err := svc.Subscribe(ctx, clinicID, "classic_monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.WebPresentationQuota != 0 || sub.WebQuotaRemaining != 0 {
+		t.Fatalf("expected 0 web quota on classic, got quota=%d rem=%d", sub.WebPresentationQuota, sub.WebQuotaRemaining)
+	}
+	if err := svc.CanCreateWebPresentation(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for classic web presentation, got %v", err)
+	}
+
+	// Upgrade to Professional (ultimate): 20 web presentations / month
+	sub, err = svc.ChangeTier(ctx, clinicID, "ultimate_monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.WebPresentationQuota != 20 || sub.WebQuotaRemaining != 20 {
+		t.Fatalf("expected 20 web quota on ultimate, got quota=%d rem=%d", sub.WebPresentationQuota, sub.WebQuotaRemaining)
+	}
+	for i := 0; i < 20; i++ {
+		if err := svc.CanCreateWebPresentation(ctx, clinicID); err != nil {
+			t.Fatalf("expected web presentation %d to be allowed, got %v", i+1, err)
+		}
+		if err := svc.RecordWebPresentationUsage(ctx, clinicID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cur, err := svc.GetCurrentSubscription(ctx, clinicID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.WebPresentationsCreatedCount != 20 || cur.WebQuotaRemaining != 0 {
+		t.Fatalf("expected 20 used / 0 remaining, got %d / %d", cur.WebPresentationsCreatedCount, cur.WebQuotaRemaining)
+	}
+	if err := svc.CanCreateWebPresentation(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected web quota exhausted, got %v", err)
+	}
+
+	// Next monthly window resets both PDF and web presentation counters
+	svc = app.NewService(store, clock.Fixed{T: start.AddDate(0, 1, 1)})
+	cur, err = svc.GetCurrentSubscription(ctx, clinicID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.WebPresentationsCreatedCount != 0 || cur.WebQuotaRemaining != 20 {
+		t.Fatalf("expected web quota reset to 0/20, got %d/%d", cur.WebPresentationsCreatedCount, cur.WebQuotaRemaining)
+	}
+}

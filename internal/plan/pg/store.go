@@ -118,7 +118,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			       p.palette, p.locale, p.diagnoses, p.situation_json,
 			       p.welcome_letter, p.video_url, p.before_after_case_ids,
 			       p.totals_subtotal, p.totals_discount, p.totals_grand,
-			       p.snapshot_json, p.created_at, p.updated_at,
+			       p.snapshot_json, p.pdf_quota_charged_at, p.web_quota_charged_at, p.created_at, p.updated_at,
 			       pat.name, pat.contact_encrypted, pat.country
 			FROM tp_plans p
 			LEFT JOIN tp_patients pat ON pat.id = p.patient_id
@@ -146,7 +146,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				&palette, &locale, &diagJSON, &sitJSON,
 				&welcomeLetter, &videoURL, &baCaseIDs,
 				&pl.TotalsSubtotal, &pl.TotalsDiscount, &pl.TotalsGrand,
-				&snapJSON, &pl.CreatedAt, &pl.UpdatedAt,
+				&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.CreatedAt, &pl.UpdatedAt,
 				&patName, &patContact, &patCountry,
 			); err != nil {
 				return err
@@ -282,7 +282,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 			       palette, locale, diagnoses, situation_json,
 			       welcome_letter, video_url, before_after_case_ids,
 			       totals_subtotal, totals_discount, totals_grand,
-			       snapshot_json, created_at, updated_at
+			       snapshot_json, pdf_quota_charged_at, web_quota_charged_at, created_at, updated_at
 			FROM tp_plans
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(planID))
@@ -292,7 +292,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 			&palette, &locale, &diagJSON, &sitJSON,
 			&welcomeLetter, &videoURL, &baCaseIDs,
 			&pl.TotalsSubtotal, &pl.TotalsDiscount, &pl.TotalsGrand,
-			&snapJSON, &pl.CreatedAt, &pl.UpdatedAt,
+			&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.CreatedAt, &pl.UpdatedAt,
 		); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errx.ErrNotFound
@@ -640,35 +640,67 @@ func (s *Store) ReplaceDiscounts(ctx context.Context, wsID id.ID, planID id.ID, 
 	})
 }
 
-func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) (bool, error) {
+	var chargedNow bool
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
+		var (
+			currentStatus  string
+			alreadyCharged bool
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT status, pdf_quota_charged_at IS NOT NULL
+			FROM tp_plans
+			WHERE workspace_id = $1 AND id = $2
+			FOR UPDATE
+		`, toUUID(wsID), toUUID(planID)).Scan(&currentStatus, &alreadyCharged)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
+			}
+			return err
+		}
+		if currentStatus != "draft" {
+			// Plan exists and is already ready or in another post-draft state -> idempotent success
+			return nil
+		}
+		_, err = tx.Exec(ctx, `
 			UPDATE tp_plans
-			SET status = 'ready', snapshot_json = $3, updated_at = now()
+			SET status = 'ready',
+			    snapshot_json = $3,
+			    pdf_quota_charged_at = COALESCE(pdf_quota_charged_at, now()),
+			    updated_at = now()
 			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
 		`, toUUID(wsID), toUUID(planID), snapshotJSON)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			var currentStatus string
-			err := tx.QueryRow(ctx, `
-				SELECT status FROM tp_plans WHERE workspace_id = $1 AND id = $2
-			`, toUUID(wsID), toUUID(planID)).Scan(&currentStatus)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
-				}
-				return err
-			}
-			// Plan exists and is already ready or in another post-draft state -> idempotent success
-			return nil
-		}
+		chargedNow = !alreadyCharged
 		return nil
 	})
+	return chargedNow, err
+}
+
+func (s *Store) MarkWebQuotaCharged(ctx context.Context, wsID id.ID, planID id.ID) (bool, error) {
+	var chargedNow bool
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := rls.Apply(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE tp_plans
+			SET web_quota_charged_at = now(), updated_at = now()
+			WHERE workspace_id = $1 AND id = $2 AND web_quota_charged_at IS NULL
+		`, toUUID(wsID), toUUID(planID))
+		if err != nil {
+			return err
+		}
+		chargedNow = tag.RowsAffected() > 0
+		return nil
+	})
+	return chargedNow, err
 }
 
 func (s *Store) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) error {

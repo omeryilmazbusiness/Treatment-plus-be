@@ -287,17 +287,13 @@ func (s *Service) CreatePlan(ctx context.Context, wsID id.ID, input CreatePlanIn
 	}
 
 	if s.sub != nil {
-		if err := s.sub.CanCreatePlan(ctx, wsID, string(planKind)); err != nil {
+		if err := s.sub.CanCreateDraft(ctx, wsID, string(planKind)); err != nil {
 			return domain.Plan{}, err
 		}
 	}
 
 	if err := s.planStore.CreatePlan(ctx, p); err != nil {
 		return domain.Plan{}, err
-	}
-
-	if s.sub != nil {
-		_ = s.sub.RecordPlanUsage(ctx, wsID)
 	}
 
 	s.logger().InfoContext(ctx, "plan created", "workspace_id", wsID, "plan_id", p.ID, "kind", p.Kind)
@@ -746,17 +742,43 @@ func (s *Service) SetReady(ctx context.Context, wsID id.ID, planID id.ID) (domai
 		return current, nil // Already locked or past draft (ready, sent, viewed, accepted) - idempotent success
 	}
 
+	// Only enforce PDF quota if this plan has not already been charged for PDF.
+	if current.PDFQuotaChargedAt == nil && s.sub != nil {
+		if err := s.sub.CanUsePDFQuota(ctx, wsID); err != nil {
+			return domain.Plan{}, err
+		}
+	}
+
 	snapBytes, err := s.BuildSnapshot(ctx, wsID, planID)
 	if err != nil {
 		return domain.Plan{}, err
 	}
 
-	if err := s.planStore.SetReady(ctx, wsID, planID, snapBytes); err != nil {
+	chargedPDFNow, err := s.planStore.SetReady(ctx, wsID, planID, snapBytes)
+	if err != nil {
 		return domain.Plan{}, err
 	}
 
-	s.logger().InfoContext(ctx, "plan marked ready and locked", "workspace_id", wsID, "plan_id", planID)
+	if chargedPDFNow && s.sub != nil {
+		if err := s.sub.RecordPDFUsage(ctx, wsID); err != nil {
+			s.logger().WarnContext(ctx, "failed to record PDF quota usage", "workspace_id", wsID, "plan_id", planID, "error", err)
+		}
+	}
+
+	s.logger().InfoContext(ctx, "plan marked ready and locked", "workspace_id", wsID, "plan_id", planID, "charged_pdf_quota", chargedPDFNow)
 	return s.GetPlan(ctx, wsID, planID)
+}
+
+func (s *Service) IsWebQuotaCharged(ctx context.Context, wsID id.ID, planID id.ID) (bool, error) {
+	p, err := s.GetPlan(ctx, wsID, planID)
+	if err != nil {
+		return false, err
+	}
+	return p.WebQuotaChargedAt != nil, nil
+}
+
+func (s *Service) MarkWebQuotaCharged(ctx context.Context, wsID id.ID, planID id.ID) (bool, error) {
+	return s.planStore.MarkWebQuotaCharged(ctx, wsID, planID)
 }
 
 func (s *Service) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) (domain.Plan, error) {

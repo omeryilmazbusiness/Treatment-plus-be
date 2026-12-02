@@ -92,7 +92,8 @@ type SubscriptionPlan struct {
 	BillingInterval      BillingInterval `json:"billing_interval"`
 	PriceCents           int64           `json:"price_cents"`
 	Currency             string          `json:"currency"`
-	PlanQuota            int             `json:"plan_quota"` // -1 = unlimited
+	PlanQuota            int             `json:"plan_quota"`             // -1 = unlimited
+	WebPresentationQuota int             `json:"web_presentation_quota"` // -1 = unlimited, 0 = not included
 	Has3DViz             bool            `json:"has_3d_viz"`
 	HasPatientPortal     bool            `json:"has_patient_portal"`
 	HasTelemetry         bool            `json:"has_telemetry"`
@@ -113,9 +114,10 @@ type ClinicSubscription struct {
 	CurrentPeriodStart time.Time          `json:"current_period_start"`
 	CurrentPeriodEnd   time.Time          `json:"current_period_end"`
 	CancelAtPeriodEnd  bool               `json:"cancel_at_period_end"`
-	CanceledAt         *time.Time         `json:"canceled_at,omitempty"`
-	PlansCreatedCount  int                `json:"plans_created_count"`
-	UsagePeriodStart   time.Time          `json:"usage_period_start"`
+	CanceledAt                   *time.Time         `json:"canceled_at,omitempty"`
+	PlansCreatedCount            int                `json:"plans_created_count"`
+	WebPresentationsCreatedCount int                `json:"web_presentations_created_count"`
+	UsagePeriodStart             time.Time          `json:"usage_period_start"`
 	CreatedAt          time.Time          `json:"created_at"`
 	UpdatedAt          time.Time          `json:"updated_at"`
 }
@@ -159,6 +161,7 @@ func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) 
 	}
 	s.UsagePeriodStart = start
 	s.PlansCreatedCount = 0
+	s.WebPresentationsCreatedCount = 0
 	return s, true
 }
 
@@ -174,6 +177,27 @@ func (s ClinicSubscription) QuotaRemaining() int {
 		return -1 // unlimited
 	}
 	rem := s.Plan.PlanQuota - s.PlansCreatedCount
+	if rem < 0 {
+		return 0
+	}
+	return rem
+}
+
+func (s ClinicSubscription) IsWebQuotaExceeded() bool {
+	if s.Plan.WebPresentationQuota < 0 {
+		return false // unlimited
+	}
+	if s.Plan.WebPresentationQuota == 0 {
+		return true // not included in tier
+	}
+	return s.WebPresentationsCreatedCount >= s.Plan.WebPresentationQuota
+}
+
+func (s ClinicSubscription) WebQuotaRemaining() int {
+	if s.Plan.WebPresentationQuota < 0 {
+		return -1 // unlimited
+	}
+	rem := s.Plan.WebPresentationQuota - s.WebPresentationsCreatedCount
 	if rem < 0 {
 		return 0
 	}

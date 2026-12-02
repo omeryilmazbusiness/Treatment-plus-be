@@ -279,21 +279,43 @@ func (m *mockPlanStore) ReplaceDiscounts(_ context.Context, wsID id.ID, planID i
 	return nil
 }
 
-func (m *mockPlanStore) SetReady(_ context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) error {
+func (m *mockPlanStore) SetReady(_ context.Context, wsID id.ID, planID id.ID, snapshotJSON []byte) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.plans[planID]
 	if !ok || p.WorkspaceID != wsID {
-		return errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
+		return false, errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
 	}
 	if !p.CanModify() {
-		return nil // idempotent
+		return false, nil // idempotent
+	}
+	now := time.Now().UTC()
+	chargedNow := p.PDFQuotaChargedAt == nil
+	if chargedNow {
+		p.PDFQuotaChargedAt = &now
 	}
 	p.Status = domain.StatusReady
-	p.UpdatedAt = time.Now().UTC()
+	p.UpdatedAt = now
 	m.plans[planID] = p
 	m.snapshots[planID] = append([]byte(nil), snapshotJSON...)
-	return nil
+	return chargedNow, nil
+}
+
+func (m *mockPlanStore) MarkWebQuotaCharged(_ context.Context, wsID id.ID, planID id.ID) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.plans[planID]
+	if !ok || p.WorkspaceID != wsID {
+		return false, errx.ErrNotFound
+	}
+	if p.WebQuotaChargedAt != nil {
+		return false, nil
+	}
+	now := time.Now().UTC()
+	p.WebQuotaChargedAt = &now
+	p.UpdatedAt = now
+	m.plans[planID] = p
+	return true, nil
 }
 
 func (m *mockPlanStore) ReopenDraft(_ context.Context, wsID id.ID, planID id.ID) error {
@@ -755,6 +777,88 @@ func TestService_InlineXrayDataURLUploadedToMedia(t *testing.T) {
 	}
 	if len(uploader.deleted) != 2 || uploader.deleted[1] != secondKey {
 		t.Fatalf("expected second xray key %q to be deleted on clear, got %v", secondKey, uploader.deleted)
+	}
+}
+
+type mockSubEnforcer struct {
+	limit      int
+	used       int
+	draftCalls int
+}
+
+func (m *mockSubEnforcer) CanCreateDraft(_ context.Context, _ id.ID, _ string) error {
+	m.draftCalls++
+	return nil
+}
+
+func (m *mockSubEnforcer) CanUsePDFQuota(_ context.Context, _ id.ID) error {
+	if m.used >= m.limit {
+		return errx.New("quota_exceeded", "quota exceeded", errx.ErrForbidden)
+	}
+	return nil
+}
+
+func (m *mockSubEnforcer) RecordPDFUsage(_ context.Context, _ id.ID) error {
+	m.used++
+	return nil
+}
+
+func TestPlanPDFQuota_DeductsOncePerPlanOnLock(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, _, _ := setupTestService()
+	sub := &mockSubEnforcer{limit: 1}
+	svc.WithSubscription(sub)
+
+	wsID := id.New()
+	pat, err := svc.CreatePatient(ctx, wsID, "Ahmet Yılmaz", "+905551112233", "TR")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Creating draft plan must NOT deduct PDF quota
+	p1, err := svc.CreatePlan(ctx, wsID, app.CreatePlanInput{PatientID: pat.ID, Title: "Plan 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.used != 0 {
+		t.Fatalf("expected 0 PDF usage after draft creation, got %d", sub.used)
+	}
+
+	// First lock deducts 1
+	if _, err := svc.SetReady(ctx, wsID, p1.ID); err != nil {
+		t.Fatalf("first SetReady failed: %v", err)
+	}
+	if sub.used != 1 {
+		t.Fatalf("expected 1 PDF usage after first lock, got %d", sub.used)
+	}
+
+	// Unlock and re-lock same plan must NOT deduct again (even when quota is 0 remaining)
+	if _, err := svc.ReopenDraft(ctx, wsID, p1.ID); err != nil {
+		t.Fatalf("ReopenDraft failed: %v", err)
+	}
+	if _, err := svc.SetReady(ctx, wsID, p1.ID); err != nil {
+		t.Fatalf("re-locking already charged plan should succeed without deducting quota, got: %v", err)
+	}
+	if sub.used != 1 {
+		t.Fatalf("expected PDF usage to stay 1 after re-lock, got %d", sub.used)
+	}
+
+	// Creating a second plan for the same patient succeeds as draft, but locking fails because quota is exhausted
+	p2, err := svc.CreatePlan(ctx, wsID, app.CreatePlanInput{PatientID: pat.ID, Title: "Plan 2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetReady(ctx, wsID, p2.ID); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when locking second plan with exhausted quota, got: %v", err)
+	}
+
+	// Increasing quota allows locking the second plan and deducts 1
+	sub.limit = 2
+	if _, err := svc.SetReady(ctx, wsID, p2.ID); err != nil {
+		t.Fatalf("expected second plan lock to succeed with available quota, got: %v", err)
+	}
+	if sub.used != 2 {
+		t.Fatalf("expected PDF usage 2 after locking second plan, got %d", sub.used)
 	}
 }
 

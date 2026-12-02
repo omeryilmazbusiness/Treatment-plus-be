@@ -276,6 +276,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		&sharePDFAdapter{svc: outputSvc},
 		cfg.App.URL,
 	)
+	shareSvc.WithWebQuota(&shareWebQuotaAdapter{svc: subSvc}, &shareWebTrackerAdapter{svc: planSvc})
 	outputSvc.WithSimulationURLResolver(&pdfSimulationURLAdapter{shareSvc: shareSvc})
 
 	planSvc.WithSubscription(&planSubAdapter{svc: subSvc})
@@ -681,12 +682,40 @@ type planSubAdapter struct {
 	svc *subapp.Service
 }
 
-func (a *planSubAdapter) CanCreatePlan(ctx context.Context, wsID id.ID, kind string) error {
-	return a.svc.CanCreatePlan(ctx, wsID, kind)
+func (a *planSubAdapter) CanCreateDraft(ctx context.Context, wsID id.ID, kind string) error {
+	return a.svc.CanCreateDraft(ctx, wsID, kind)
 }
 
-func (a *planSubAdapter) RecordPlanUsage(ctx context.Context, wsID id.ID) error {
-	return a.svc.RecordPlanUsage(ctx, wsID)
+func (a *planSubAdapter) CanUsePDFQuota(ctx context.Context, wsID id.ID) error {
+	return a.svc.CanUsePDFQuota(ctx, wsID)
+}
+
+func (a *planSubAdapter) RecordPDFUsage(ctx context.Context, wsID id.ID) error {
+	return a.svc.RecordPDFUsage(ctx, wsID)
+}
+
+type shareWebQuotaAdapter struct {
+	svc *subapp.Service
+}
+
+func (a *shareWebQuotaAdapter) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) error {
+	return a.svc.CanCreateWebPresentation(ctx, clinicID)
+}
+
+func (a *shareWebQuotaAdapter) RecordWebPresentationUsage(ctx context.Context, clinicID id.ID) error {
+	return a.svc.RecordWebPresentationUsage(ctx, clinicID)
+}
+
+type shareWebTrackerAdapter struct {
+	svc *planapp.Service
+}
+
+func (a *shareWebTrackerAdapter) IsWebQuotaCharged(ctx context.Context, clinicID, planID id.ID) (bool, error) {
+	return a.svc.IsWebQuotaCharged(ctx, clinicID, planID)
+}
+
+func (a *shareWebTrackerAdapter) MarkWebQuotaCharged(ctx context.Context, clinicID, planID id.ID) (bool, error) {
+	return a.svc.MarkWebQuotaCharged(ctx, clinicID, planID)
 }
 
 type planMediaAdapter struct {

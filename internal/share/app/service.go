@@ -15,12 +15,14 @@ import (
 )
 
 type Service struct {
-	store   ShareStore
-	plans   PlanReader
-	clinics ClinicReader
-	viz     VizReader
-	pdf     PDFReader
-	baseURL string
+	store      ShareStore
+	plans      PlanReader
+	clinics    ClinicReader
+	viz        VizReader
+	pdf        PDFReader
+	webQuota   WebQuotaEnforcer
+	webTracker WebQuotaChargeTracker
+	baseURL    string
 }
 
 func NewService(
@@ -45,6 +47,13 @@ func NewService(
 	}
 }
 
+// WithWebQuota configures web presentation quota enforcement and per-plan charge tracking.
+func (s *Service) WithWebQuota(enforcer WebQuotaEnforcer, tracker WebQuotaChargeTracker) *Service {
+	s.webQuota = enforcer
+	s.webTracker = tracker
+	return s
+}
+
 type ShareResult struct {
 	Link      domain.Link `json:"link"`
 	Token     string      `json:"token"`
@@ -64,6 +73,23 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 	}
 	if scope != domain.ScopeVizOnly {
 		scope = domain.ScopeFull
+	}
+
+	// Only full web presentations consume web presentation quota (viz_only links are for PDF 3D QR codes).
+	if scope == domain.ScopeFull && s.webQuota != nil {
+		alreadyCharged := false
+		if s.webTracker != nil {
+			charged, err := s.webTracker.IsWebQuotaCharged(ctx, clinicID, planID)
+			if err != nil {
+				return ShareResult{}, err
+			}
+			alreadyCharged = charged
+		}
+		if !alreadyCharged {
+			if err := s.webQuota.CanCreateWebPresentation(ctx, clinicID); err != nil {
+				return ShareResult{}, err
+			}
+		}
 	}
 
 	rawBytes := make([]byte, 24)
@@ -92,6 +118,21 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 
 	if err := s.store.CreateLink(ctx, link); err != nil {
 		return ShareResult{}, err
+	}
+
+	if scope == domain.ScopeFull && s.webQuota != nil {
+		shouldRecord := true
+		if s.webTracker != nil {
+			chargedNow, err := s.webTracker.MarkWebQuotaCharged(ctx, clinicID, planID)
+			if err != nil {
+				shouldRecord = false
+			} else {
+				shouldRecord = chargedNow
+			}
+		}
+		if shouldRecord {
+			_ = s.webQuota.RecordWebPresentationUsage(ctx, clinicID)
+		}
 	}
 
 	publicURL := fmt.Sprintf("%s/p/%s", s.baseURL, rawToken)

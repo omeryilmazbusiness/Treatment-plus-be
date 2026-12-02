@@ -126,8 +126,12 @@ func TestMemStore_PlanLifecycleAndLockEnforcement(t *testing.T) {
 	}
 
 	// 6. Lock plan with SetReady
-	if err := store.SetReady(ctx, wsID, planID, []byte(`{"ready":true}`)); err != nil {
+	charged, err := store.SetReady(ctx, wsID, planID, []byte(`{"ready":true}`))
+	if err != nil {
 		t.Fatalf("unexpected set ready error: %v", err)
+	}
+	if !charged {
+		t.Fatal("expected first SetReady to charge PDF quota")
 	}
 
 	lockedPlan, _ := store.GetPlan(ctx, wsID, planID)
@@ -135,9 +139,13 @@ func TestMemStore_PlanLifecycleAndLockEnforcement(t *testing.T) {
 		t.Fatalf("expected status ready, got %s", lockedPlan.Status)
 	}
 
-	// 7. Calling SetReady again is idempotent
-	if err := store.SetReady(ctx, wsID, planID, []byte(`{"ready":true}`)); err != nil {
+	// 7. Calling SetReady again is idempotent and does not charge again
+	chargedAgain, err := store.SetReady(ctx, wsID, planID, []byte(`{"ready":true}`))
+	if err != nil {
 		t.Fatalf("idempotent SetReady should succeed, got: %v", err)
+	}
+	if chargedAgain {
+		t.Fatal("expected idempotent SetReady not to charge PDF quota again")
 	}
 
 	// 8. Modifying locked plan is rejected with ErrNotFound

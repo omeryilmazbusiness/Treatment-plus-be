@@ -213,3 +213,13 @@ type VizReader interface {
 type PDFReader interface {
 	GetPlanPDF(ctx context.Context, clinicID, planID id.ID) ([]byte, error)
 }
+
+type WebQuotaEnforcer interface {
+	CanCreateWebPresentation(ctx context.Context, clinicID id.ID) error
+	RecordWebPresentationUsage(ctx context.Context, clinicID id.ID) error
+}
+
+type WebQuotaChargeTracker interface {
+	IsWebQuotaCharged(ctx context.Context, clinicID, planID id.ID) (bool, error)
+	MarkWebQuotaCharged(ctx context.Context, clinicID, planID id.ID) (bool, error)
+}
