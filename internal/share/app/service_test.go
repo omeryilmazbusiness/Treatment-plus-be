@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -265,28 +264,23 @@ func TestService_WebPresentationQuotaPerPlan(t *testing.T) {
 		t.Fatalf("expected 0 web usage after viz_only link, got %d", quota.used)
 	}
 
-	// First full web presentation link for plan1 consumes 1
+	// Unified per-document credit policy: creating full web links does not consume a separate web quota
 	res1, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan1, 24*time.Hour, domain.ScopeFull)
 	if err != nil {
 		t.Fatalf("first full link failed: %v", err)
 	}
-	if quota.used != 1 {
-		t.Fatalf("expected 1 web usage after first full link, got %d", quota.used)
+	if quota.used != 0 {
+		t.Fatalf("expected 0 separate web usage after full link, got %d", quota.used)
 	}
 
-	// Revoke and re-create full link for the same plan1 must NOT consume again
+	// Revoke and re-create full link for the same plan1 succeeds without separate web charge
 	if err := svc.RevokeShareLink(ctx, clinicID, res1.Link.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan1, 24*time.Hour, domain.ScopeFull); err != nil {
-		t.Fatalf("re-creating full link for same plan should succeed without charging again: %v", err)
+		t.Fatalf("re-creating full link for same plan should succeed: %v", err)
 	}
-	if quota.used != 1 {
-		t.Fatalf("expected web usage to remain 1, got %d", quota.used)
-	}
-
-	// Creating full link for a different plan2 fails when quota is exhausted
-	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan2, 24*time.Hour, domain.ScopeFull); !errors.Is(err, errx.ErrForbidden) {
-		t.Fatalf("expected ErrForbidden for plan2 when web quota exhausted, got %v", err)
+	if _, err := svc.CreateShareLinkWithScope(ctx, clinicID, plan2, 24*time.Hour, domain.ScopeFull); err != nil {
+		t.Fatalf("creating full link for plan2 should succeed without separate web quota: %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -118,7 +119,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			       p.palette, p.locale, p.diagnoses, p.situation_json,
 			       p.welcome_letter, p.video_url, p.before_after_case_ids,
 			       p.totals_subtotal, p.totals_discount, p.totals_grand,
-			       p.snapshot_json, p.pdf_quota_charged_at, p.web_quota_charged_at, p.created_at, p.updated_at,
+			       p.snapshot_json, p.pdf_quota_charged_at, p.web_quota_charged_at, p.free_edits_used, p.created_at, p.updated_at,
 			       pat.name, pat.contact_encrypted, pat.country
 			FROM tp_plans p
 			LEFT JOIN tp_patients pat ON pat.id = p.patient_id
@@ -146,7 +147,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				&palette, &locale, &diagJSON, &sitJSON,
 				&welcomeLetter, &videoURL, &baCaseIDs,
 				&pl.TotalsSubtotal, &pl.TotalsDiscount, &pl.TotalsGrand,
-				&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.CreatedAt, &pl.UpdatedAt,
+				&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.FreeEditsUsed, &pl.CreatedAt, &pl.UpdatedAt,
 				&patName, &patContact, &patCountry,
 			); err != nil {
 				return err
@@ -282,7 +283,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 			       palette, locale, diagnoses, situation_json,
 			       welcome_letter, video_url, before_after_case_ids,
 			       totals_subtotal, totals_discount, totals_grand,
-			       snapshot_json, pdf_quota_charged_at, web_quota_charged_at, created_at, updated_at
+			       snapshot_json, pdf_quota_charged_at, web_quota_charged_at, free_edits_used, created_at, updated_at
 			FROM tp_plans
 			WHERE workspace_id = $1 AND id = $2
 		`, toUUID(wsID), toUUID(planID))
@@ -292,7 +293,7 @@ func (s *Store) GetPlan(ctx context.Context, wsID id.ID, planID id.ID) (domain.P
 			&palette, &locale, &diagJSON, &sitJSON,
 			&welcomeLetter, &videoURL, &baCaseIDs,
 			&pl.TotalsSubtotal, &pl.TotalsDiscount, &pl.TotalsGrand,
-			&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.CreatedAt, &pl.UpdatedAt,
+			&snapJSON, &pl.PDFQuotaChargedAt, &pl.WebQuotaChargedAt, &pl.FreeEditsUsed, &pl.CreatedAt, &pl.UpdatedAt,
 		); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errx.ErrNotFound
@@ -647,15 +648,16 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 			return err
 		}
 		var (
-			currentStatus  string
-			alreadyCharged bool
+			currentStatus string
+			chargedAt     *time.Time
+			freeEditsUsed int
 		)
 		err := tx.QueryRow(ctx, `
-			SELECT status, pdf_quota_charged_at IS NOT NULL
+			SELECT status, pdf_quota_charged_at, free_edits_used
 			FROM tp_plans
 			WHERE workspace_id = $1 AND id = $2
 			FOR UPDATE
-		`, toUUID(wsID), toUUID(planID)).Scan(&currentStatus, &alreadyCharged)
+		`, toUUID(wsID), toUUID(planID)).Scan(&currentStatus, &chargedAt, &freeEditsUsed)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
@@ -666,18 +668,35 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 			// Plan exists and is already ready or in another post-draft state -> idempotent success
 			return nil
 		}
-		_, err = tx.Exec(ctx, `
-			UPDATE tp_plans
-			SET status = 'ready',
-			    snapshot_json = $3,
-			    pdf_quota_charged_at = COALESCE(pdf_quota_charged_at, now()),
-			    updated_at = now()
-			WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
-		`, toUUID(wsID), toUUID(planID), snapshotJSON)
+		needsCredit := (domain.Plan{
+			PDFQuotaChargedAt: chargedAt,
+			FreeEditsUsed:     freeEditsUsed,
+		}).NeedsCreditOnLock(time.Now().UTC())
+
+		if needsCredit {
+			_, err = tx.Exec(ctx, `
+				UPDATE tp_plans
+				SET status = 'ready',
+				    snapshot_json = $3,
+				    pdf_quota_charged_at = now(),
+				    free_edits_used = 0,
+				    updated_at = now()
+				WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
+			`, toUUID(wsID), toUUID(planID), snapshotJSON)
+		} else {
+			_, err = tx.Exec(ctx, `
+				UPDATE tp_plans
+				SET status = 'ready',
+				    snapshot_json = $3,
+				    free_edits_used = free_edits_used + 1,
+				    updated_at = now()
+				WHERE workspace_id = $1 AND id = $2 AND status = 'draft'
+			`, toUUID(wsID), toUUID(planID), snapshotJSON)
+		}
 		if err != nil {
 			return err
 		}
-		chargedNow = !alreadyCharged
+		chargedNow = needsCredit
 		return nil
 	})
 	return chargedNow, err

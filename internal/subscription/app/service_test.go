@@ -201,8 +201,9 @@ func TestSubscriptionService_WebPresentationQuota(t *testing.T) {
 	if cur.WebPresentationsCreatedCount != 20 || cur.WebQuotaRemaining != 0 {
 		t.Fatalf("expected 20 used / 0 remaining, got %d / %d", cur.WebPresentationsCreatedCount, cur.WebQuotaRemaining)
 	}
-	if err := svc.CanCreateWebPresentation(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
-		t.Fatalf("expected web quota exhausted, got %v", err)
+	// Unified per-document credit policy: web presentation does not enforce a separate web quota limit
+	if err := svc.CanCreateWebPresentation(ctx, clinicID); err != nil {
+		t.Fatalf("expected web presentation to remain allowed under unified credit policy, got %v", err)
 	}
 
 	// Next monthly window resets both PDF and web presentation counters

@@ -75,20 +75,11 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 		scope = domain.ScopeFull
 	}
 
-	// Only full web presentations consume web presentation quota (viz_only links are for PDF 3D QR codes).
+	// Web presentation shares the unified per-document credit (charged when locking the plan);
+	// here we only verify active subscription and tier access for full web links.
 	if scope == domain.ScopeFull && s.webQuota != nil {
-		alreadyCharged := false
-		if s.webTracker != nil {
-			charged, err := s.webTracker.IsWebQuotaCharged(ctx, clinicID, planID)
-			if err != nil {
-				return ShareResult{}, err
-			}
-			alreadyCharged = charged
-		}
-		if !alreadyCharged {
-			if err := s.webQuota.CanCreateWebPresentation(ctx, clinicID); err != nil {
-				return ShareResult{}, err
-			}
+		if err := s.webQuota.CanCreateWebPresentation(ctx, clinicID); err != nil {
+			return ShareResult{}, err
 		}
 	}
 
@@ -118,21 +109,6 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 
 	if err := s.store.CreateLink(ctx, link); err != nil {
 		return ShareResult{}, err
-	}
-
-	if scope == domain.ScopeFull && s.webQuota != nil {
-		shouldRecord := true
-		if s.webTracker != nil {
-			chargedNow, err := s.webTracker.MarkWebQuotaCharged(ctx, clinicID, planID)
-			if err != nil {
-				shouldRecord = false
-			} else {
-				shouldRecord = chargedNow
-			}
-		}
-		if shouldRecord {
-			_ = s.webQuota.RecordWebPresentationUsage(ctx, clinicID)
-		}
 	}
 
 	publicURL := fmt.Sprintf("%s/p/%s", s.baseURL, rawToken)

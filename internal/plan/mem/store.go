@@ -231,9 +231,12 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 		return false, nil // already ready or past draft (idempotent)
 	}
 	now := time.Now().UTC()
-	chargedNow := row.plan.PDFQuotaChargedAt == nil
+	chargedNow := row.plan.NeedsCreditOnLock(now)
 	if chargedNow {
 		row.plan.PDFQuotaChargedAt = &now
+		row.plan.FreeEditsUsed = 0
+	} else {
+		row.plan.FreeEditsUsed++
 	}
 	row.plan.Status = domain.StatusReady
 	row.snapshot = append([]byte(nil), snapshotJSON...)

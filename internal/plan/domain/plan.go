@@ -183,6 +183,7 @@ type Plan struct {
 	SnapshotJSON       any            `json:"snapshot_json,omitempty"`
 	PDFQuotaChargedAt  *time.Time     `json:"pdf_quota_charged_at,omitempty"`
 	WebQuotaChargedAt  *time.Time     `json:"web_quota_charged_at,omitempty"`
+	FreeEditsUsed      int            `json:"free_edits_used"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
 
@@ -190,6 +191,25 @@ type Plan struct {
 	Visits    []Visit    `json:"visits,omitempty"`
 	Items     []Item     `json:"items,omitempty"`
 	Discounts []Discount `json:"discounts,omitempty"`
+}
+
+// Free revision policy after locking a plan (1 credit grants 3 free edits within 3 days).
+const (
+	MaxFreeEditsAfterLock = 3
+	FreeEditWindow        = 3 * 24 * time.Hour
+)
+
+// NeedsCreditOnLock reports whether locking this plan at `now` will consume 1 credit.
+// First lock always costs 1 credit. Subsequent re-locks are free while within 3 days
+// of the last credit charge AND fewer than 3 free edits have been used.
+func (p Plan) NeedsCreditOnLock(now time.Time) bool {
+	if p.PDFQuotaChargedAt == nil {
+		return true
+	}
+	if p.FreeEditsUsed >= MaxFreeEditsAfterLock {
+		return true
+	}
+	return !now.Before(p.PDFQuotaChargedAt.Add(FreeEditWindow))
 }
 
 // CanModify returns true if the plan is in draft status and can be edited.

@@ -742,8 +742,9 @@ func (s *Service) SetReady(ctx context.Context, wsID id.ID, planID id.ID) (domai
 		return current, nil // Already locked or past draft (ready, sent, viewed, accepted) - idempotent success
 	}
 
-	// Only enforce PDF quota if this plan has not already been charged for PDF.
-	if current.PDFQuotaChargedAt == nil && s.sub != nil {
+	// Enforce credit quota if this plan needs a credit charge on lock
+	// (first lock, or free revision window of 3 edits / 3 days has expired).
+	if current.NeedsCreditOnLock(time.Now().UTC()) && s.sub != nil {
 		if err := s.sub.CanUsePDFQuota(ctx, wsID); err != nil {
 			return domain.Plan{}, err
 		}

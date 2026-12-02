@@ -295,7 +295,7 @@ func (s *Service) CanUsePDFQuota(ctx context.Context, clinicID id.ID) error {
 		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to generate PDFs", errx.ErrForbidden)
 	}
 	if sub.IsQuotaExceeded() {
-		return errx.New("quota_exceeded", "Aylık PDF hakkınız doldu. Ek PDF paketi satın alabilir veya yeni dönem başlangıcını bekleyebilirsiniz.", errx.ErrForbidden)
+		return errx.New("quota_exceeded", "Aylık belge krediniz doldu. Ek kredi paketi satın alabilir veya yeni dönem başlangıcını bekleyebilirsiniz.", errx.ErrForbidden)
 	}
 	return nil
 }
@@ -320,9 +320,6 @@ func (s *Service) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) 
 	}
 	if !sub.Plan.HasPatientPortal && !sub.Plan.Tier.AllowsUltimate() {
 		return errx.New("upgrade_required", "İnteraktif web sunumu oluşturmak için Professional paketine yükseltmeniz gerekir.", errx.ErrForbidden)
-	}
-	if sub.IsWebQuotaExceeded() {
-		return errx.New("web_quota_exceeded", "Aylık web sunumu hakkınız doldu. Yeni dönem başlangıcını bekleyebilir veya destek ile iletişime geçebilirsiniz.", errx.ErrForbidden)
 	}
 	return nil
 }
