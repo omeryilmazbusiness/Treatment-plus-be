@@ -36,6 +36,7 @@ func (h *Handler) Register(r chi.Router) {
 		r.Get("/subscriptions/current", h.getCurrentSubscription)
 		r.Post("/subscriptions/subscribe", h.subscribe)
 		r.Post("/subscriptions/change-tier", h.changeTier)
+		r.Post("/subscriptions/addons", h.purchaseAddon)
 		r.Post("/subscriptions/cancel", h.cancelSubscription)
 	})
 }
@@ -103,6 +104,31 @@ func (h *Handler) changeTier(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dto, err := h.svc.ChangeTier(r.Context(), clinicID, req.PlanID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, dto)
+}
+
+type purchaseAddonRequest struct {
+	PackID string `json:"pack_id"`
+}
+
+func (h *Handler) purchaseAddon(w http.ResponseWriter, r *http.Request) {
+	clinicID, err := h.getClinicID(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+
+	var req purchaseAddonRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+
+	dto, err := h.svc.PurchaseCreditAddon(r.Context(), clinicID, req.PackID)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

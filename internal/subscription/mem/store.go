@@ -29,7 +29,7 @@ func New() *Store {
 		Tier:            domain.TierClassic,
 		Name:            "Communication (Monthly)",
 		BillingInterval: domain.IntervalMonth,
-		PriceCents:      7500,
+		PriceCents:      6000,
 		Currency:        "USD",
 		PlanQuota:       30,
 		Has3DViz:        true,
@@ -41,7 +41,7 @@ func New() *Store {
 		Tier:            domain.TierClassic,
 		Name:            "Communication (Yearly)",
 		BillingInterval: domain.IntervalYear,
-		PriceCents:      75000,
+		PriceCents:      60000,
 		Currency:        "USD",
 		PlanQuota:       30,
 		Has3DViz:        true,
@@ -176,6 +176,19 @@ func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.I
 	return nil
 }
 
+func (s *Store) AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sub, ok := s.subs[clinicID]
+	if !ok {
+		return errx.New("subscription_not_found", "clinic has no active subscription", errx.ErrNotFound)
+	}
+	sub.BonusPlanQuota += credits
+	s.subs[clinicID] = sub
+	return nil
+}
+
 func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -186,6 +199,7 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 	}
 	sub.PlansCreatedCount = 0
 	sub.WebPresentationsCreatedCount = 0
+	sub.BonusPlanQuota = 0
 	sub.UsagePeriodStart = periodStart
 	s.subs[clinicID] = sub
 	return nil

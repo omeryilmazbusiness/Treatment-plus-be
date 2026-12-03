@@ -122,6 +122,7 @@ type ClinicSubscription struct {
 	CanceledAt                   *time.Time         `json:"canceled_at,omitempty"`
 	PlansCreatedCount            int                `json:"plans_created_count"`
 	WebPresentationsCreatedCount int                `json:"web_presentations_created_count"`
+	BonusPlanQuota               int                `json:"bonus_plan_quota"`
 	UsagePeriodStart             time.Time          `json:"usage_period_start"`
 	CreatedAt          time.Time          `json:"created_at"`
 	UpdatedAt          time.Time          `json:"updated_at"`
@@ -176,25 +177,61 @@ func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) 
 	s.UsagePeriodStart = start
 	s.PlansCreatedCount = 0
 	s.WebPresentationsCreatedCount = 0
+	s.BonusPlanQuota = 0
 	return s, true
 }
 
-func (s ClinicSubscription) IsQuotaExceeded() bool {
-	if s.Plan.PlanQuota < 0 {
-		return false // unlimited
-	}
-	return s.PlansCreatedCount >= s.Plan.PlanQuota
-}
-
-func (s ClinicSubscription) QuotaRemaining() int {
+// EffectivePlanQuota returns the total monthly plan quota including one-time
+// add-on credits loaded for the current usage month (-1 = unlimited).
+func (s ClinicSubscription) EffectivePlanQuota() int {
 	if s.Plan.PlanQuota < 0 {
 		return -1 // unlimited
 	}
-	rem := s.Plan.PlanQuota - s.PlansCreatedCount
+	return s.Plan.PlanQuota + s.BonusPlanQuota
+}
+
+func (s ClinicSubscription) IsQuotaExceeded() bool {
+	quota := s.EffectivePlanQuota()
+	if quota < 0 {
+		return false // unlimited
+	}
+	return s.PlansCreatedCount >= quota
+}
+
+func (s ClinicSubscription) QuotaRemaining() int {
+	quota := s.EffectivePlanQuota()
+	if quota < 0 {
+		return -1 // unlimited
+	}
+	rem := quota - s.PlansCreatedCount
 	if rem < 0 {
 		return 0
 	}
 	return rem
+}
+
+// CreditAddonPack represents a one-time monthly credit top-up pack with fixed pricing.
+type CreditAddonPack struct {
+	ID         string `json:"id"`
+	Credits    int    `json:"credits"`
+	PriceCents int64  `json:"price_cents"`
+	Currency   string `json:"currency"`
+}
+
+var CreditAddonPacks = []CreditAddonPack{
+	{ID: "addon_10", Credits: 10, PriceCents: 3000, Currency: "USD"},
+	{ID: "addon_30", Credits: 30, PriceCents: 6000, Currency: "USD"},
+	{ID: "addon_60", Credits: 60, PriceCents: 9000, Currency: "USD"},
+}
+
+func FindCreditAddonPack(packID string) (CreditAddonPack, bool) {
+	key := strings.ToLower(strings.TrimSpace(packID))
+	for _, p := range CreditAddonPacks {
+		if p.ID == key {
+			return p, true
+		}
+	}
+	return CreditAddonPack{}, false
 }
 
 func (s ClinicSubscription) IsWebQuotaExceeded() bool {

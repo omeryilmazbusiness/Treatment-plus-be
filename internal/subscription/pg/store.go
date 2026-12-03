@@ -108,7 +108,7 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 			SELECT cs.id, cs.workspace_id, cs.plan_id, cs.status,
 			       cs.current_period_start, cs.current_period_end,
 			       cs.cancel_at_period_end, cs.canceled_at, cs.plans_created_count,
-			       cs.web_presentations_created_count, cs.usage_period_start, cs.created_at, cs.updated_at,
+			       cs.web_presentations_created_count, cs.bonus_plan_quota, cs.usage_period_start, cs.created_at, cs.updated_at,
 			       sp.id, sp.tier, sp.name, sp.description, sp.billing_interval,
 			       sp.price_cents, sp.currency, sp.plan_quota, sp.web_presentation_quota, sp.has_3d_viz,
 			       sp.has_patient_portal, sp.has_telemetry, sp.has_digital_signature,
@@ -122,7 +122,7 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 			&subIDUUID, &wsUUID, &out.PlanID, &out.Status,
 			&out.CurrentPeriodStart, &out.CurrentPeriodEnd,
 			&out.CancelAtPeriodEnd, &canceledAt, &out.PlansCreatedCount,
-			&out.WebPresentationsCreatedCount, &out.UsagePeriodStart, &out.CreatedAt, &out.UpdatedAt,
+			&out.WebPresentationsCreatedCount, &out.BonusPlanQuota, &out.UsagePeriodStart, &out.CreatedAt, &out.UpdatedAt,
 			&out.Plan.ID, &out.Plan.Tier, &out.Plan.Name, &out.Plan.Description, &out.Plan.BillingInterval,
 			&out.Plan.PriceCents, &out.Plan.Currency, &out.Plan.PlanQuota, &out.Plan.WebPresentationQuota, &out.Plan.Has3DViz,
 			&out.Plan.HasPatientPortal, &out.Plan.HasTelemetry, &out.Plan.HasDigitalSignature,
@@ -156,9 +156,9 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 			INSERT INTO tp_clinic_subscriptions (
 				id, workspace_id, plan_id, status, current_period_start, current_period_end,
 				cancel_at_period_end, canceled_at, plans_created_count, web_presentations_created_count,
-				usage_period_start, created_at, updated_at
+				bonus_plan_quota, usage_period_start, created_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 			)
 			ON CONFLICT (workspace_id) DO UPDATE SET
 				plan_id = EXCLUDED.plan_id,
@@ -169,6 +169,7 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 				canceled_at = EXCLUDED.canceled_at,
 				plans_created_count = EXCLUDED.plans_created_count,
 				web_presentations_created_count = EXCLUDED.web_presentations_created_count,
+				bonus_plan_quota = EXCLUDED.bonus_plan_quota,
 				usage_period_start = EXCLUDED.usage_period_start,
 				updated_at = now()
 		`,
@@ -182,6 +183,7 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 			sub.CanceledAt,
 			sub.PlansCreatedCount,
 			sub.WebPresentationsCreatedCount,
+			sub.BonusPlanQuota,
 			nonZeroTime(sub.UsagePeriodStart, sub.CreatedAt),
 			sub.CreatedAt,
 			sub.UpdatedAt,
@@ -238,6 +240,27 @@ func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.I
 	})
 }
 
+func (s *Store) AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits int) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := rls.Apply(ctx, tx); err != nil {
+			return err
+		}
+
+		tag, err := tx.Exec(ctx, `
+			UPDATE tp_clinic_subscriptions
+			SET bonus_plan_quota = bonus_plan_quota + $2, updated_at = now()
+			WHERE workspace_id = $1
+		`, toUUID(clinicID), credits)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errx.New("subscription_not_found", "subscription not found", errx.ErrNotFound)
+		}
+		return nil
+	})
+}
+
 func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
@@ -246,7 +269,7 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 
 		tag, err := tx.Exec(ctx, `
 			UPDATE tp_clinic_subscriptions
-			SET plans_created_count = 0, web_presentations_created_count = 0, usage_period_start = $2, updated_at = now()
+			SET plans_created_count = 0, web_presentations_created_count = 0, bonus_plan_quota = 0, usage_period_start = $2, updated_at = now()
 			WHERE workspace_id = $1
 		`, toUUID(clinicID), periodStart)
 		if err != nil {

@@ -48,6 +48,8 @@ type SubscriptionSummaryDTO struct {
 	UsagePeriodEnd               time.Time               `json:"usage_period_end"`
 	UsageDaysRemaining           int                     `json:"usage_days_remaining"`
 	PlanQuota                    int                     `json:"plan_quota"`
+	BasePlanQuota                int                     `json:"base_plan_quota"`
+	BonusPlanQuota               int                     `json:"bonus_plan_quota"`
 	QuotaRemaining               int                     `json:"quota_remaining"`
 	WebPresentationQuota         int                     `json:"web_presentation_quota"`
 	WebQuotaRemaining            int                     `json:"web_quota_remaining"`
@@ -83,7 +85,9 @@ func (s *Service) GetCurrentSubscription(ctx context.Context, clinicID id.ID) (S
 		UsagePeriodStart:             sub.UsagePeriodStart,
 		UsagePeriodEnd:               sub.UsagePeriodEnd(),
 		UsageDaysRemaining:           daysUntil(now, sub.UsagePeriodEnd()),
-		PlanQuota:                    sub.Plan.PlanQuota,
+		PlanQuota:                    sub.EffectivePlanQuota(),
+		BasePlanQuota:                sub.Plan.PlanQuota,
+		BonusPlanQuota:               sub.BonusPlanQuota,
 		QuotaRemaining:               sub.QuotaRemaining(),
 		WebPresentationQuota:         sub.Plan.WebPresentationQuota,
 		WebQuotaRemaining:            sub.WebQuotaRemaining(),
@@ -237,10 +241,47 @@ func (s *Service) ChangeTier(ctx context.Context, clinicID id.ID, newPlanID stri
 	current.CanceledAt = nil
 	current.PlansCreatedCount = 0
 	current.WebPresentationsCreatedCount = 0
+	current.BonusPlanQuota = 0
 	current.UsagePeriodStart = now
 	current.UpdatedAt = now
 
 	if err := s.store.UpsertClinicSubscription(ctx, current); err != nil {
+		return SubscriptionSummaryDTO{}, err
+	}
+
+	return s.GetCurrentSubscription(ctx, clinicID)
+}
+
+// PurchaseCreditAddon loads a one-time extra credit pack onto the clinic's
+// current subscription for the active monthly usage window.
+func (s *Service) PurchaseCreditAddon(ctx context.Context, clinicID id.ID, packID string) (SubscriptionSummaryDTO, error) {
+	if clinicID.IsZero() {
+		return SubscriptionSummaryDTO{}, errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+
+	pack, ok := domain.FindCreditAddonPack(packID)
+	if !ok {
+		return SubscriptionSummaryDTO{}, errx.New("invalid_addon_pack", "Geçersiz ek kredi paketi.", errx.ErrInvalid)
+	}
+
+	sub, err := s.loadRolled(ctx, clinicID)
+	if err != nil {
+		return SubscriptionSummaryDTO{}, err
+	}
+
+	if sub.IsOneTimeCreditPlan() {
+		return SubscriptionSummaryDTO{}, errx.New("paid_plan_required", "Ek paket yükleyebilmek için önce aktif bir paket seçmelisiniz.", errx.ErrForbidden)
+	}
+
+	if !sub.IsActive(s.clock.Now()) {
+		return SubscriptionSummaryDTO{}, errx.New("subscription_inactive", "Ek paket yükleyebilmek için aktif bir aboneliğiniz olmalıdır.", errx.ErrForbidden)
+	}
+
+	if sub.Plan.PlanQuota < 0 {
+		return SubscriptionSummaryDTO{}, errx.New("already_unlimited", "Mevcut paketiniz sınırsız kredi içerdiği için ek pakete gerek yoktur.", errx.ErrInvalid)
+	}
+
+	if err := s.store.AddBonusPlanQuota(ctx, clinicID, pack.Credits); err != nil {
 		return SubscriptionSummaryDTO{}, err
 	}
 

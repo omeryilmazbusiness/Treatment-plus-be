@@ -15,6 +15,8 @@ type SubscriptionStore interface {
 	UpsertClinicSubscription(ctx context.Context, sub domain.ClinicSubscription) error
 	IncrementPlanCount(ctx context.Context, clinicID id.ID) error
 	IncrementWebPresentationCount(ctx context.Context, clinicID id.ID) error
+	// AddBonusPlanQuota adds one-time extra credits for the current monthly usage window.
+	AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits int) error
 	// ResetUsage starts a new monthly usage window with zero counters.
 	ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error
 	CreateDemoRequest(ctx context.Context, req domain.DemoRequest) error
