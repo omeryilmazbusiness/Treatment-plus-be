@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -161,6 +162,41 @@ func (s *Service) Subscribe(ctx context.Context, clinicID id.ID, planID string) 
 	return s.GetCurrentSubscription(ctx, clinicID)
 }
 
+// ProvisionNewClinic gives newly registered clinics 3 free welcome credits without
+// selecting a paid package (one-time allowance, does not renew monthly).
+func (s *Service) ProvisionNewClinic(ctx context.Context, clinicID id.ID) (SubscriptionSummaryDTO, error) {
+	if clinicID.IsZero() {
+		return SubscriptionSummaryDTO{}, errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
+	}
+
+	plan, err := s.store.GetPlan(ctx, domain.PlanIDFreeTrial)
+	if err != nil {
+		return SubscriptionSummaryDTO{}, err
+	}
+
+	now := s.clock.Now()
+	sub := domain.ClinicSubscription{
+		ID:                 id.New(),
+		WorkspaceID:        clinicID,
+		PlanID:             plan.ID,
+		Plan:               plan,
+		Status:             domain.StatusTrialing,
+		CurrentPeriodStart: now,
+		CurrentPeriodEnd:   now.AddDate(10, 0, 0),
+		CancelAtPeriodEnd:  false,
+		PlansCreatedCount:  0,
+		UsagePeriodStart:   now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+
+	if err := s.store.UpsertClinicSubscription(ctx, sub); err != nil {
+		return SubscriptionSummaryDTO{}, err
+	}
+
+	return s.GetCurrentSubscription(ctx, clinicID)
+}
+
 func (s *Service) ChangeTier(ctx context.Context, clinicID id.ID, newPlanID string) (SubscriptionSummaryDTO, error) {
 	if clinicID.IsZero() {
 		return SubscriptionSummaryDTO{}, errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
@@ -172,6 +208,9 @@ func (s *Service) ChangeTier(ctx context.Context, clinicID id.ID, newPlanID stri
 
 	current, err := s.store.GetClinicSubscription(ctx, clinicID)
 	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return s.Subscribe(ctx, clinicID, newPlanID)
+		}
 		return SubscriptionSummaryDTO{}, err
 	}
 
@@ -195,6 +234,10 @@ func (s *Service) ChangeTier(ctx context.Context, clinicID id.ID, newPlanID stri
 	current.CurrentPeriodStart = now
 	current.CurrentPeriodEnd = periodEnd
 	current.CancelAtPeriodEnd = false
+	current.CanceledAt = nil
+	current.PlansCreatedCount = 0
+	current.WebPresentationsCreatedCount = 0
+	current.UsagePeriodStart = now
 	current.UpdatedAt = now
 
 	if err := s.store.UpsertClinicSubscription(ctx, current); err != nil {

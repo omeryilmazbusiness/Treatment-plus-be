@@ -175,8 +175,8 @@ func provisionClinic(svc *clinicapp.Service, sub *subapp.Service) identityapp.Pr
 			return err
 		}
 		if sub != nil {
-			// Auto-provision initial subscription tier so new clinics can create treatment plans out-of-the-box.
-			_, _ = sub.Subscribe(ctx, wsID, "ultimate_yearly")
+			// Auto-provision 7 free welcome credits (PDF-only starter trial) for newly registered clinics.
+			_, _ = sub.ProvisionNewClinic(ctx, wsID)
 		}
 		return nil
 	}

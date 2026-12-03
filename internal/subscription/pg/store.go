@@ -167,6 +167,9 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 				current_period_end = EXCLUDED.current_period_end,
 				cancel_at_period_end = EXCLUDED.cancel_at_period_end,
 				canceled_at = EXCLUDED.canceled_at,
+				plans_created_count = EXCLUDED.plans_created_count,
+				web_presentations_created_count = EXCLUDED.web_presentations_created_count,
+				usage_period_start = EXCLUDED.usage_period_start,
 				updated_at = now()
 		`,
 			toUUID(sub.ID),

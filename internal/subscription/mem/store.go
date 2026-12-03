@@ -31,7 +31,8 @@ func New() *Store {
 		BillingInterval: domain.IntervalMonth,
 		PriceCents:      7500,
 		Currency:        "USD",
-		PlanQuota:       40,
+		PlanQuota:       30,
+		Has3DViz:        true,
 		IsActive:        true,
 		CreatedAt:       now,
 	}
@@ -42,7 +43,8 @@ func New() *Store {
 		BillingInterval: domain.IntervalYear,
 		PriceCents:      75000,
 		Currency:        "USD",
-		PlanQuota:       40,
+		PlanQuota:       30,
+		Has3DViz:        true,
 		IsActive:        true,
 		CreatedAt:       now,
 	}
@@ -53,7 +55,7 @@ func New() *Store {
 		BillingInterval:      domain.IntervalMonth,
 		PriceCents:           10000,
 		Currency:             "USD",
-		PlanQuota:            80,
+		PlanQuota:            60,
 		WebPresentationQuota: 20,
 		Has3DViz:             true,
 		HasPatientPortal:     true,
@@ -69,7 +71,7 @@ func New() *Store {
 		BillingInterval:      domain.IntervalYear,
 		PriceCents:           100000,
 		Currency:             "USD",
-		PlanQuota:            80,
+		PlanQuota:            60,
 		WebPresentationQuota: 20,
 		Has3DViz:             true,
 		HasPatientPortal:     true,
@@ -78,6 +80,28 @@ func New() *Store {
 		HasOnboardingSession: true,
 		IsActive:             true,
 		CreatedAt:            now,
+	}
+	s.plans[domain.PlanIDFreeZero] = domain.SubscriptionPlan{
+		ID:              domain.PlanIDFreeZero,
+		Tier:            domain.TierClassic,
+		Name:            "Ücretsiz",
+		BillingInterval: domain.IntervalYear,
+		PriceCents:      0,
+		Currency:        "USD",
+		PlanQuota:       0,
+		IsActive:        false,
+		CreatedAt:       now,
+	}
+	s.plans[domain.PlanIDFreeTrial] = domain.SubscriptionPlan{
+		ID:              domain.PlanIDFreeTrial,
+		Tier:            domain.TierClassic,
+		Name:            "Ücretsiz Deneme (3 Hak)",
+		BillingInterval: domain.IntervalYear,
+		PriceCents:      0,
+		Currency:        "USD",
+		PlanQuota:       3,
+		IsActive:        false,
+		CreatedAt:       now,
 	}
 	return s
 }
@@ -88,6 +112,9 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 
 	out := make([]domain.SubscriptionPlan, 0, len(s.plans))
 	for _, p := range s.plans {
+		if !p.IsActive {
+			continue
+		}
 		out = append(out, p)
 	}
 	return out, nil

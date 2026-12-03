@@ -17,6 +17,11 @@ const (
 	TierEnterprise PlanTier = "enterprise"
 )
 
+const (
+	PlanIDFreeZero  = "free_zero"
+	PlanIDFreeTrial = "free_trial"
+)
+
 func ParsePlanTier(raw string) (PlanTier, error) {
 	switch PlanTier(strings.ToLower(strings.TrimSpace(raw))) {
 	case TierClassic:
@@ -142,10 +147,19 @@ func (s ClinicSubscription) UsagePeriodEnd() time.Time {
 	return s.UsagePeriodStart.AddDate(0, 1, 0)
 }
 
+// IsOneTimeCreditPlan reports whether the subscription is a one-time free/trial plan
+// whose credit counter must not reset monthly.
+func (s ClinicSubscription) IsOneTimeCreditPlan() bool {
+	return s.PlanID == PlanIDFreeTrial || s.PlanID == PlanIDFreeZero
+}
+
 // RollUsage returns the subscription with its monthly usage window advanced to
 // the one containing now, resetting the counter if a window boundary was crossed.
 // The bool reports whether anything changed (and must be persisted).
 func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) {
+	if s.IsOneTimeCreditPlan() {
+		return s, false
+	}
 	if s.UsagePeriodStart.IsZero() {
 		s.UsagePeriodStart = s.CurrentPeriodStart
 		if s.UsagePeriodStart.IsZero() {

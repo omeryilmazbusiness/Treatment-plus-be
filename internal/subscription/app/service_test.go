@@ -44,8 +44,8 @@ func TestSubscriptionService_FullLifecycle(t *testing.T) {
 	if sub.Tier != "classic" {
 		t.Fatalf("expected tier classic, got %s", sub.Tier)
 	}
-	if sub.PlanQuota != 40 {
-		t.Fatalf("expected plan quota 40, got %d", sub.PlanQuota)
+	if sub.PlanQuota != 30 {
+		t.Fatalf("expected plan quota 30, got %d", sub.PlanQuota)
 	}
 
 	// 4. Classic tier can create classic plan, but CANNOT create ultimate plan
@@ -68,8 +68,8 @@ func TestSubscriptionService_FullLifecycle(t *testing.T) {
 	if upgraded.BillingInterval != "year" {
 		t.Fatalf("expected interval year, got %s", upgraded.BillingInterval)
 	}
-	if upgraded.PlanQuota != 80 {
-		t.Fatalf("expected professional monthly allowance 80, got %d", upgraded.PlanQuota)
+	if upgraded.PlanQuota != 60 {
+		t.Fatalf("expected professional monthly allowance 60, got %d", upgraded.PlanQuota)
 	}
 
 	// 6. Now Ultimate plan is permitted
@@ -125,7 +125,7 @@ func TestSubscriptionService_MonthlyAllowanceResets(t *testing.T) {
 	if _, err := svc.Subscribe(ctx, clinicID, "classic_yearly"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 40; i++ {
+	for i := 0; i < 30; i++ {
 		if err := svc.RecordPlanUsage(ctx, clinicID); err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func TestSubscriptionService_MonthlyAllowanceResets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cur.PlansCreatedCount != 0 || cur.QuotaRemaining != 40 {
+	if cur.PlansCreatedCount != 0 || cur.QuotaRemaining != 30 {
 		t.Fatalf("want reset counter, got used=%d remaining=%d", cur.PlansCreatedCount, cur.QuotaRemaining)
 	}
 	if err := svc.CanCreatePlan(ctx, clinicID, "classic"); err != nil {
@@ -214,5 +214,63 @@ func TestSubscriptionService_WebPresentationQuota(t *testing.T) {
 	}
 	if cur.WebPresentationsCreatedCount != 0 || cur.WebQuotaRemaining != 20 {
 		t.Fatalf("expected web quota reset to 0/20, got %d/%d", cur.WebPresentationsCreatedCount, cur.WebQuotaRemaining)
+	}
+}
+
+func TestSubscriptionService_NewClinicGetsThreeFreeCredits(t *testing.T) {
+	ctx := context.Background()
+	store := mem.New()
+	start := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	clinicID := id.New()
+
+	svc := app.NewService(store, clock.Fixed{T: start})
+
+	sub, err := svc.ProvisionNewClinic(ctx, clinicID)
+	if err != nil {
+		t.Fatalf("ProvisionNewClinic failed: %v", err)
+	}
+	if sub.PlanQuota != 3 || sub.QuotaRemaining != 3 {
+		t.Fatalf("expected 3 free credits, got quota=%d rem=%d", sub.PlanQuota, sub.QuotaRemaining)
+	}
+	if sub.AllowsUltimate {
+		t.Fatalf("expected new clinic trial to be PDF-only (classic), got allows_ultimate=true")
+	}
+	if err := svc.CanCreateWebPresentation(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected web presentation to be forbidden on trial, got %v", err)
+	}
+
+	// Use all 3 free credits
+	for i := 0; i < 3; i++ {
+		if err := svc.CanUsePDFQuota(ctx, clinicID); err != nil {
+			t.Fatalf("expected credit %d to succeed, got %v", i+1, err)
+		}
+		if err := svc.RecordPDFUsage(ctx, clinicID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.CanUsePDFQuota(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
+		t.Fatalf("expected quota exhausted after 3 free credits, got %v", err)
+	}
+
+	// Next month: one-time welcome credits must NOT reset
+	svc = app.NewService(store, clock.Fixed{T: start.AddDate(0, 2, 0)})
+	cur, err := svc.GetCurrentSubscription(ctx, clinicID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.QuotaRemaining != 0 {
+		t.Fatalf("expected trial credits not to reset monthly, got remaining=%d", cur.QuotaRemaining)
+	}
+
+	// Upgrading to Professional unlocks web presentation and resets quota to 60
+	upgraded, err := svc.ChangeTier(ctx, clinicID, "ultimate_monthly")
+	if err != nil {
+		t.Fatalf("ChangeTier failed: %v", err)
+	}
+	if upgraded.PlanQuota != 60 || upgraded.QuotaRemaining != 60 || !upgraded.AllowsUltimate {
+		t.Fatalf("expected 60 credits & ultimate access, got quota=%d rem=%d ultimate=%v", upgraded.PlanQuota, upgraded.QuotaRemaining, upgraded.AllowsUltimate)
+	}
+	if err := svc.CanCreateWebPresentation(ctx, clinicID); err != nil {
+		t.Fatalf("expected web presentation allowed on Professional, got %v", err)
 	}
 }
