@@ -4,10 +4,14 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	adminapp "github.com/treatment-plus/treatment-plus-be/internal/admin/app"
+	adminhttp "github.com/treatment-plus/treatment-plus-be/internal/admin/http"
+	adminpg "github.com/treatment-plus/treatment-plus-be/internal/admin/pg"
 	aihttp "github.com/treatment-plus/treatment-plus-be/internal/ai/http"
 	catalogapp "github.com/treatment-plus/treatment-plus-be/internal/catalog/app"
 	cataloghttp "github.com/treatment-plus/treatment-plus-be/internal/catalog/http"
@@ -226,6 +230,23 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		return nil, err
 	}
 
+	identitySvc.WithUserGate(identityStore)
+	tokens.WithBlockedChecker(identityStore.IsUserDisabled)
+
+	adminSvc := adminapp.NewService(adminpg.New(pool), authn.DefaultArgon2id(), clk, log).WithSessionGuard(tokens)
+	if cfg.Admin.Enabled() {
+		created, err := adminSvc.EnsureRootAdmin(ctx, cfg.Admin.Name, cfg.Admin.Email, cfg.Admin.Password)
+		if err != nil {
+			pool.Close()
+			return nil, fmt.Errorf("bootstrap: main admin (ADMIN_EMAIL/ADMIN_PASSWORD): %w", err)
+		}
+		if created {
+			log.Info("main admin account created", "email", cfg.Admin.Email)
+		}
+	} else {
+		log.Info("ADMIN_EMAIL/ADMIN_PASSWORD not set; main admin is not provisioned")
+	}
+
 	catalogStore := catalogpg.New(pool)
 	catalogSvc := catalogapp.NewService(catalogStore)
 
@@ -304,6 +325,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 			vizhttp.NewHandler(vizSvc, tokens),
 			sharehttp.NewHandler(shareSvc, tokens),
 			subhttp.NewHandler(subSvc, tokens),
+			adminhttp.NewHandler(adminSvc, tokens),
 			aihttp.NewHandler(),
 		},
 	})

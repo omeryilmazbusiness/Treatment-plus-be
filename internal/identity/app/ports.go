@@ -34,6 +34,11 @@ type TxRunner interface {
 	WithinTx(ctx context.Context, fn func(ctx context.Context, tx WriteTx) error) error
 }
 
+// UserGate reports whether a user was suspended by an admin.
+type UserGate interface {
+	IsUserDisabled(ctx context.Context, userID id.ID) (bool, error)
+}
+
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(hash, password string) error

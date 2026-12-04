@@ -9,10 +9,11 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 
+	"github.com/treatment-plus/treatment-plus-be/db/migrations"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/postgres"
 )
@@ -37,11 +38,11 @@ func Open(t *testing.T) *pgxpool.Pool {
 }
 
 func MigrateUp(dsn string) error {
-	dir, err := findMigrations()
+	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
 		return err
 	}
-	m, err := migrate.New("file://"+dir, dsn)
+	m, err := migrate.NewWithSourceInstance("iofs", src, dsn)
 	if err != nil {
 		return err
 	}

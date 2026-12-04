@@ -33,6 +33,7 @@ type JWT struct {
 	secret []byte
 	ttl    time.Duration
 	clock  clock.Clock
+	gate   *blockedGate
 }
 
 func NewJWT(cfg config.Auth, clk clock.Clock) (*JWT, error) {
@@ -85,7 +86,7 @@ func (j *JWT) ParseAccess(raw string) (Principal, error) {
 	if err != nil || !token.Valid {
 		return Principal{}, errx.ErrUnauthenticated
 	}
-	role, err := domain.ParseRole(claims.Role)
+	role, err := domain.ParseAnyRole(claims.Role)
 	if err != nil {
 		return Principal{}, errx.ErrUnauthenticated
 	}

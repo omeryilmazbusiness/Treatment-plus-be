@@ -436,27 +436,6 @@ paths:
       responses:
         "200":
           description: List of subscription plans
-  /public/demo-requests:
-    post:
-      summary: Submit a personalized demo request (Please Design My Demo)
-      operationId: submitDemoRequest
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [website_url]
-              properties:
-                website_url: { type: string }
-                clinic_name: { type: string }
-                contact_name: { type: string }
-                email: { type: string }
-                phone: { type: string }
-                notes: { type: string }
-      responses:
-        "201":
-          description: Created
   /subscriptions/plans:
     get:
       summary: List all subscription plans for clinic

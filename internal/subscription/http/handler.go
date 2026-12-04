@@ -25,7 +25,7 @@ func NewHandler(svc *app.Service, auth *authn.JWT) *Handler {
 func (h *Handler) Register(r chi.Router) {
 	// Public routes
 	r.Get("/public/subscriptions/plans", h.listPlans)
-	r.Post("/public/demo-requests", h.submitDemoRequest)
+	r.Get("/public/subscriptions/free-trial", h.getFreeTrial)
 
 	// Authenticated clinic subscription management
 	r.Group(func(r chi.Router) {
@@ -48,6 +48,18 @@ func (h *Handler) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"plans": plans})
+}
+
+func (h *Handler) getFreeTrial(w http.ResponseWriter, r *http.Request) {
+	credits, err := h.svc.FreeTrialCredits(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"plan_id": "free_trial",
+		"credits": credits,
+	})
 }
 
 func (h *Handler) getCurrentSubscription(w http.ResponseWriter, r *http.Request) {
@@ -149,38 +161,6 @@ func (h *Handler) cancelSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, dto)
-}
-
-type submitDemoRequest struct {
-	WebsiteURL  string `json:"website_url"`
-	ClinicName  string `json:"clinic_name"`
-	ContactName string `json:"contact_name"`
-	Email       string `json:"email"`
-	Phone       string `json:"phone"`
-	Notes       string `json:"notes"`
-}
-
-func (h *Handler) submitDemoRequest(w http.ResponseWriter, r *http.Request) {
-	var req submitDemoRequest
-	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-
-	demo, err := h.svc.SubmitDemoRequest(r.Context(), app.SubmitDemoInput{
-		WebsiteURL:  req.WebsiteURL,
-		ClinicName:  req.ClinicName,
-		ContactName: req.ContactName,
-		Email:       req.Email,
-		Phone:       req.Phone,
-		Notes:       req.Notes,
-	})
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-
-	httpx.WriteJSON(w, http.StatusCreated, demo)
 }
 
 func (h *Handler) getClinicID(r *http.Request) (id.ID, error) {

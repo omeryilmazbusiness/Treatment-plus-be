@@ -11,10 +11,9 @@ import (
 )
 
 type Store struct {
-	mu           sync.RWMutex
-	plans        map[string]domain.SubscriptionPlan
-	subs         map[id.ID]domain.ClinicSubscription
-	demoRequests []domain.DemoRequest
+	mu    sync.RWMutex
+	plans map[string]domain.SubscriptionPlan
+	subs  map[id.ID]domain.ClinicSubscription
 }
 
 func New() *Store {
@@ -203,21 +202,4 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 	sub.UsagePeriodStart = periodStart
 	s.subs[clinicID] = sub
 	return nil
-}
-
-func (s *Store) CreateDemoRequest(ctx context.Context, req domain.DemoRequest) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.demoRequests = append(s.demoRequests, req)
-	return nil
-}
-
-func (s *Store) ListDemoRequests(ctx context.Context) ([]domain.DemoRequest, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	out := make([]domain.DemoRequest, len(s.demoRequests))
-	copy(out, s.demoRequests)
-	return out, nil
 }

@@ -62,22 +62,7 @@ func TestSubscriptionHTTP_EndToEnd(t *testing.T) {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
 
-	// 2. Public POST /v1/public/demo-requests
-	demoBody := bytes.NewBufferString(`{
-		"website_url": "https://bright-plans.com",
-		"clinic_name": "Bright Dental",
-		"contact_name": "Dr. Sarah",
-		"email": "sarah@bright-plans.com"
-	}`)
-	demoReq := httptest.NewRequest(http.MethodPost, "/v1/public/demo-requests", demoBody)
-	demoReq.Header.Set("Content-Type", "application/json")
-	demoRec := httptest.NewRecorder()
-	r.ServeHTTP(demoRec, demoReq)
-	if demoRec.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for demo request, got %d", demoRec.Code)
-	}
-
-	// 3. Subscribe to classic_monthly: POST /v1/subscriptions/subscribe
+	// 2. Subscribe to classic_monthly: POST /v1/subscriptions/subscribe
 	subBody := bytes.NewBufferString(`{"plan_id": "classic_monthly"}`)
 	subReq := httptest.NewRequest(http.MethodPost, "/v1/subscriptions/subscribe", subBody)
 	subReq.Header.Set("Authorization", "Bearer "+token)

@@ -90,22 +90,7 @@ func TestSubscriptionService_FullLifecycle(t *testing.T) {
 		t.Fatalf("expected plans created count 1, got %d", cur.PlansCreatedCount)
 	}
 
-	// 8. Submit Demo Request
-	demo, err := svc.SubmitDemoRequest(ctx, app.SubmitDemoInput{
-		WebsiteURL:  "https://dentsmile.com",
-		ClinicName:  "DentSmile",
-		ContactName: "Dr. Alex",
-		Email:       "alex@dentsmile.com",
-		Phone:       "+447700900123",
-	})
-	if err != nil {
-		t.Fatalf("SubmitDemoRequest failed: %v", err)
-	}
-	if demo.WebsiteURL != "https://dentsmile.com" {
-		t.Fatalf("expected website url https://dentsmile.com, got %s", demo.WebsiteURL)
-	}
-
-	// 9. Cancel subscription (sets cancel_at_period_end)
+	// 8. Cancel subscription (sets cancel_at_period_end)
 	canceled, err := svc.CancelSubscription(ctx, clinicID)
 	if err != nil {
 		t.Fatalf("CancelSubscription failed: %v", err)

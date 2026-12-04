@@ -97,6 +97,21 @@ func (s *Store) GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (dom
 	}, nil
 }
 
+// IsUserDisabled reports whether an admin suspended the user (tp_users.disabled_at).
+func (s *Store) IsUserDisabled(ctx context.Context, userID id.ID) (bool, error) {
+	var disabled bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT disabled_at IS NOT NULL FROM tp_users WHERE id = $1`, toUUID(userID),
+	).Scan(&disabled)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return disabled, nil
+}
+
 func (s *Store) GetByRefreshHash(ctx context.Context, hash []byte) (domain.Session, error) {
 	row, err := s.q.IdentityGetSessionByRefreshHash(ctx, hash)
 	if err != nil {

@@ -29,7 +29,7 @@ var domainForbidden = []string{
 }
 
 var contexts = []string{
-	"identity", "clinic", "catalog", "plan", "media", "output", "share", "ai", "viz", "subscription",
+	"identity", "clinic", "catalog", "plan", "media", "output", "share", "ai", "viz", "subscription", "admin",
 }
 
 func TestDomainHasNoInfrastructureImports(t *testing.T) {

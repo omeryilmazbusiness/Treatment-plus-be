@@ -32,6 +32,17 @@ func (s *Service) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, err
 	return s.store.ListPlans(ctx)
 }
 
+func (s *Service) FreeTrialCredits(ctx context.Context) (int, error) {
+	plan, err := s.store.GetPlan(ctx, domain.PlanIDFreeTrial)
+	if err != nil {
+		return 0, err
+	}
+	if plan.PlanQuota < 0 {
+		return 0, nil
+	}
+	return plan.PlanQuota, nil
+}
+
 type SubscriptionSummaryDTO struct {
 	ID                 string                  `json:"id"`
 	PlanID             string                  `json:"plan_id"`
@@ -417,39 +428,5 @@ func (s *Service) RecordWebPresentationUsage(ctx context.Context, clinicID id.ID
 		return err
 	}
 	return s.store.IncrementWebPresentationCount(ctx, clinicID)
-}
-
-type SubmitDemoInput struct {
-	WebsiteURL  string `json:"website_url"`
-	ClinicName  string `json:"clinic_name"`
-	ContactName string `json:"contact_name"`
-	Email       string `json:"email"`
-	Phone       string `json:"phone"`
-	Notes       string `json:"notes"`
-}
-
-func (s *Service) SubmitDemoRequest(ctx context.Context, in SubmitDemoInput) (domain.DemoRequest, error) {
-	url := strings.TrimSpace(in.WebsiteURL)
-	if url == "" {
-		return domain.DemoRequest{}, errx.New("website_url_required", "website url is required to design demo", errx.ErrInvalid)
-	}
-
-	req := domain.DemoRequest{
-		ID:          id.New(),
-		WebsiteURL:  url,
-		ClinicName:  strings.TrimSpace(in.ClinicName),
-		ContactName: strings.TrimSpace(in.ContactName),
-		Email:       strings.TrimSpace(in.Email),
-		Phone:       strings.TrimSpace(in.Phone),
-		Notes:       strings.TrimSpace(in.Notes),
-		Status:      "pending",
-		CreatedAt:   s.clock.Now(),
-	}
-
-	if err := s.store.CreateDemoRequest(ctx, req); err != nil {
-		return domain.DemoRequest{}, err
-	}
-
-	return req, nil
 }
 

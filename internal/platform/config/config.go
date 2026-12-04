@@ -16,6 +16,7 @@ type Config struct {
 	HTTP     HTTP
 	Database Database
 	Auth     Auth
+	Admin    Admin
 	Object   Object
 }
 
@@ -52,6 +53,16 @@ type Auth struct {
 	AccessTTL       time.Duration
 	RefreshTTL      time.Duration
 }
+
+// Admin configures the single root (main) admin account created at startup.
+// Both Email and Password must be set for the account to be provisioned.
+type Admin struct {
+	Email    string
+	Password string
+	Name     string
+}
+
+func (a Admin) Enabled() bool { return a.Email != "" && a.Password != "" }
 
 // Object holds S3-compatible object storage configuration (e.g. Railway Storage Buckets).
 // Reads S3_* variables first, falling back to Railway's native bucket variable names
@@ -123,6 +134,11 @@ func Load() (Config, error) {
 			KMSKey:          env("KMS_KEY", ""),
 			AccessTTL:       envDuration("JWT_ACCESS_TTL", 30*24*time.Hour),
 			RefreshTTL:      envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
+		},
+		Admin: Admin{
+			Email:    env("ADMIN_EMAIL", ""),
+			Password: env("ADMIN_PASSWORD", ""),
+			Name:     env("ADMIN_NAME", "Main Admin"),
 		},
 		Object: Object{
 			Endpoint:  envAny("S3_ENDPOINT", "ENDPOINT", ""),

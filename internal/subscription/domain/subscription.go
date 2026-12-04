@@ -1,4 +1,4 @@
-// Package domain implements subscription tiers, clinic licenses, usage quotas, and demo leads.
+// Package domain implements subscription tiers, clinic licenses, and usage quotas.
 package domain
 
 import (
@@ -253,17 +253,5 @@ func (s ClinicSubscription) WebQuotaRemaining() int {
 		return 0
 	}
 	return rem
-}
-
-type DemoRequest struct {
-	ID          id.ID     `json:"id"`
-	WebsiteURL  string    `json:"website_url"`
-	ClinicName  string    `json:"clinic_name"`
-	ContactName string    `json:"contact_name"`
-	Email       string    `json:"email"`
-	Phone       string    `json:"phone"`
-	Notes       string    `json:"notes"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
 }
 

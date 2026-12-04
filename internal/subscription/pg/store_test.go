@@ -133,29 +133,5 @@ func TestSubscriptionPG_LifecycleAndTenantIsolation(t *testing.T) {
 	if gotAAfter.PlansCreatedCount != 1 {
 		t.Fatalf("expected count 1, got %d", gotAAfter.PlansCreatedCount)
 	}
-
-	// 7. Demo Requests
-	demo := domain.DemoRequest{
-		ID:          id.New(),
-		WebsiteURL:  "https://dentsmile.de",
-		ClinicName:  "DentSmile Berlin",
-		ContactName: "Dr. Klaus",
-		Email:       "klaus@dentsmile.de",
-		Phone:       "+491512345678",
-		Notes:       "Interested in Ultimate plan with 3D player",
-		Status:      "pending",
-		CreatedAt:   now,
-	}
-	if err := store.CreateDemoRequest(ctx, demo); err != nil {
-		t.Fatalf("CreateDemoRequest failed: %v", err)
-	}
-
-	demos, err := store.ListDemoRequests(ctx)
-	if err != nil {
-		t.Fatalf("ListDemoRequests failed: %v", err)
-	}
-	if len(demos) == 0 {
-		t.Fatal("expected at least 1 demo request")
-	}
 }
 

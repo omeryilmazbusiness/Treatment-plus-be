@@ -82,6 +82,27 @@ type Service struct {
 	refreshTTL time.Duration
 	dummyHash  string
 	profiles   ProfileProvisioner
+	gate       UserGate
+}
+
+// WithUserGate lets admins suspend accounts: suspended users cannot log in or refresh.
+func (s *Service) WithUserGate(g UserGate) *Service {
+	s.gate = g
+	return s
+}
+
+func (s *Service) ensureNotDisabled(ctx context.Context, userID id.ID) error {
+	if s.gate == nil {
+		return nil
+	}
+	disabled, err := s.gate.IsUserDisabled(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if disabled {
+		return errx.New("account_disabled", "this account has been suspended; contact support", errx.ErrForbidden)
+	}
+	return nil
 }
 
 func NewService(
@@ -305,6 +326,9 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 	if err := s.hasher.Verify(account.User.PasswordHash, in.Password); err != nil {
 		return AuthResult{}, errx.ErrUnauthenticated
 	}
+	if err := s.ensureNotDisabled(ctx, account.User.ID); err != nil {
+		return AuthResult{}, err
+	}
 
 	now := s.clock.Now()
 	session, rawRefresh, err := s.newSession(account.User.ID, account.Workspace.ID, account.Role, id.New(), now)
@@ -350,6 +374,10 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, e
 				return tx.RevokeFamily(ctx, sess.FamilyID, now)
 			})
 		}
+		return AuthResult{}, errx.ErrUnauthenticated
+	}
+
+	if err := s.ensureNotDisabled(ctx, sess.UserID); err != nil {
 		return AuthResult{}, errx.ErrUnauthenticated
 	}
 

@@ -289,53 +289,6 @@ func nonZeroTime(t, fallback time.Time) time.Time {
 	return t
 }
 
-func (s *Store) CreateDemoRequest(ctx context.Context, req domain.DemoRequest) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO tp_demo_requests (id, website_url, clinic_name, contact_name, email, phone, notes, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`,
-		toUUID(req.ID),
-		req.WebsiteURL,
-		req.ClinicName,
-		req.ContactName,
-		req.Email,
-		req.Phone,
-		req.Notes,
-		req.Status,
-		req.CreatedAt,
-	)
-	return err
-}
-
-func (s *Store) ListDemoRequests(ctx context.Context) ([]domain.DemoRequest, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, website_url, clinic_name, contact_name, email, phone, notes, status, created_at
-		FROM tp_demo_requests
-		ORDER BY created_at DESC
-		LIMIT 100
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []domain.DemoRequest
-	for rows.Next() {
-		var (
-			r     domain.DemoRequest
-			uUUID pgtype.UUID
-		)
-		if err := rows.Scan(
-			&uUUID, &r.WebsiteURL, &r.ClinicName, &r.ContactName, &r.Email, &r.Phone, &r.Notes, &r.Status, &r.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		r.ID = fromUUID(uUUID)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
 func toUUID(v id.ID) pgtype.UUID {
 	var u pgtype.UUID
 	_ = u.Scan(v.UUIDString())
