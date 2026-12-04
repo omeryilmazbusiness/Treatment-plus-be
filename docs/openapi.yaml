@@ -16,7 +16,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [tr, en]
+            enum: [tr, en, ar, ru]
             default: tr
       responses:
         "200":
@@ -617,7 +617,7 @@ components:
           type: string
         terms_locale:
           type: string
-          enum: [tr, en]
+          enum: [tr, en, ar, ru]
         clinic:
           $ref: "#/components/schemas/ClinicProfile"
     AcceptTermsRequest:
@@ -630,7 +630,7 @@ components:
           type: string
         locale:
           type: string
-          enum: [tr, en]
+          enum: [tr, en, ar, ru]
     TermsSection:
       type: object
       required: [id, heading, body]
@@ -693,7 +693,7 @@ components:
           type: string
         locale:
           type: string
-          enum: [tr, en]
+          enum: [tr, en, ar, ru]
         currency:
           type: string
           enum: [TRY, EUR, USD]
@@ -792,7 +792,7 @@ components:
           enum: [navy, forest, rose, slate]
         locale:
           type: string
-          enum: [tr, en]
+          enum: [tr, en, ar, ru]
         patient:
           type: object
           required: [name]
