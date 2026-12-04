@@ -3,6 +3,9 @@ package pdf
 import (
 	"bytes"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"strings"
 
 	gofpdf "github.com/go-pdf/fpdf"
@@ -51,7 +54,7 @@ func (d *doc) footer() {
 	}
 	d.pdf.CellFormat(90, 5, name, "", 0, "L", false, 0, "")
 	d.pdf.SetXY(145, 289.5)
-	d.pdf.CellFormat(49, 5, fmt.Sprintf("%s %d / 22", d.copy.Page, d.pdf.PageNo()), "", 0, "R", false, 0, "")
+	d.pdf.CellFormat(49, 5, fmt.Sprintf("%s %d / {nb}", d.copy.Page, d.pdf.PageNo()), "", 0, "R", false, 0, "")
 }
 
 func (d *doc) headerBar(title string) {
@@ -129,11 +132,17 @@ func (d *doc) photoOrPlateContain(name string, raw []byte, x, y, w, h float64, l
 }
 
 func detectImage(raw []byte) string {
-	if len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 {
-		return "JPEG"
+	if len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF {
+		if _, format, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil && format == "jpeg" {
+			return "JPEG"
+		}
+		return ""
 	}
 	if len(raw) >= 8 && raw[0] == 0x89 && raw[1] == 0x50 && raw[2] == 0x4E && raw[3] == 0x47 {
-		return "PNG"
+		if _, format, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil && format == "png" {
+			return "PNG"
+		}
+		return ""
 	}
 	return ""
 }

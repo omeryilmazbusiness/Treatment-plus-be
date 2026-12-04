@@ -146,6 +146,9 @@ func (s *Store) AcceptPlan(ctx context.Context, tokenHash []byte, signature, ip 
 			if !l.AllowsFullPlan() {
 				return errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
 			}
+			if l.IsAccepted() {
+				return errx.New("already_accepted", "plan has already been accepted", errx.ErrConflict)
+			}
 			l.AcceptedAt = &now
 			l.AcceptedSignature = signature
 			l.AcceptedIP = ip

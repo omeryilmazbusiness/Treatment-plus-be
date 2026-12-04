@@ -12,11 +12,15 @@ import (
 
 type Store struct {
 	mu   sync.RWMutex
-	docs map[id.ID]domain.Document
+	docs map[string]domain.Document
 }
 
 func New() *Store {
-	return &Store{docs: make(map[id.ID]domain.Document)}
+	return &Store{docs: make(map[string]domain.Document)}
+}
+
+func docKey(wsID, planID id.ID) string {
+	return wsID.String() + "|" + planID.String()
 }
 
 func deny(ctx context.Context, wsID id.ID) bool {
@@ -30,7 +34,9 @@ func (s *Store) SaveDocument(ctx context.Context, doc domain.Document) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.docs[doc.PlanID] = doc
+	cp := doc
+	cp.Bytes = append([]byte(nil), doc.Bytes...)
+	s.docs[docKey(doc.WorkspaceID, doc.PlanID)] = cp
 	return nil
 }
 
@@ -40,9 +46,10 @@ func (s *Store) GetDocument(ctx context.Context, workspaceID, planID id.ID) (dom
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	doc, ok := s.docs[planID]
+	doc, ok := s.docs[docKey(workspaceID, planID)]
 	if !ok || doc.WorkspaceID != workspaceID {
 		return domain.Document{}, errx.ErrNotFound
 	}
+	doc.Bytes = append([]byte(nil), doc.Bytes...)
 	return doc, nil
 }

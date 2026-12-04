@@ -68,6 +68,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", asset.ContentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(asset.Bytes)))
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusOK)
@@ -80,6 +81,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxBytes+2<<20)
 	if err := r.ParseMultipartForm(domain.MaxBytes + 1<<20); err != nil {
 		httpx.WriteError(w, errx.New("invalid_media", "multipart image is required", errx.ErrInvalid))
 		return

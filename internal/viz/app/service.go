@@ -68,7 +68,7 @@ func (s *Service) Demo(codeRaw, locale, teethCSV, itemsRaw string) (domain.Playl
 			}
 			codes = parsed
 		}
-		filter := splitCSV(teethCSV)
+		filter := splitTeeth(teethCSV)
 		for _, c := range codes {
 			rec, ok := domain.RecipeByCode(c)
 			if !ok {

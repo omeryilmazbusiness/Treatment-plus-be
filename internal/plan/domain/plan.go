@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -91,7 +92,11 @@ func (i Item) LineTotal() int64 {
 	if i.Quantity <= 0 || i.UnitPrice <= 0 {
 		return 0
 	}
-	return int64(i.Quantity) * i.UnitPrice
+	q := int64(i.Quantity)
+	if i.UnitPrice > math.MaxInt64/q {
+		return math.MaxInt64
+	}
+	return q * i.UnitPrice
 }
 
 type Discount struct {

@@ -83,14 +83,14 @@ func TestPlan_FullLifecycleAndTenantIsolation(t *testing.T) {
 	suffix := id.New().String()
 	regA, err := idSvc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik Alpha", Email: "alpha-" + suffix + "@test.com", Password: "password123", Role: "clinic",
-		Clinic: identityapp.RequiredClinic("+90 532 000 1122"),
+		Clinic: identityapp.RequiredClinic("+90 532 000 1122"), TermsAccepted: true, TermsVersion: "1.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	regB, err := idSvc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik Beta", Email: "beta-" + suffix + "@test.com", Password: "password123", Role: "clinic",
-		Clinic: identityapp.RequiredClinic("+90 532 000 3344"),
+		Clinic: identityapp.RequiredClinic("+90 532 000 3344"), TermsAccepted: true, TermsVersion: "1.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)

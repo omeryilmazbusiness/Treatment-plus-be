@@ -61,7 +61,7 @@ func (s *Service) actor(ctx context.Context) (Target, error) {
 		}
 		return Target{}, err
 	}
-	if t.Role != string(identitydomain.RoleAdmin) {
+	if t.Role != string(identitydomain.RoleAdmin) || t.Disabled {
 		return Target{}, errx.ErrForbidden
 	}
 	return t, nil
@@ -266,6 +266,9 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID id.ID, in Updat
 	var before any
 	if !isNew {
 		before = domain.NewSubscriptionInfo(cur, now)
+		if plan == nil {
+			cur, _ = cur.RollUsage(now)
+		}
 	}
 	next, err := patch.Apply(cur, plan, now)
 	if err != nil {
@@ -447,6 +450,9 @@ func (s *Service) UpdatePlan(ctx context.Context, planID string, p PlanPatch) (s
 		plan.Features = *p.Features
 	}
 	if p.IsActive != nil {
+		if *p.IsActive && (plan.ID == subdomain.PlanIDFreeTrial || plan.ID == subdomain.PlanIDFreeZero) {
+			return subdomain.SubscriptionPlan{}, errx.New("system_plan_inactive", "system plans cannot be activated for public self-subscription", errx.ErrInvalid)
+		}
 		plan.IsActive = *p.IsActive
 	}
 	if err := validatePlan(&plan); err != nil {
@@ -608,6 +614,11 @@ func (s *Service) EnsureRootAdmin(ctx context.Context, name, email, password str
 		return false, nil
 	}
 	if _, err := s.provision(ctx, CreateAdminInput{Name: name, Email: email, Password: password}, true); err != nil {
+		if errors.Is(err, errx.ErrConflict) {
+			if nowExists, checkErr := s.store.RootAdminExists(ctx); checkErr == nil && nowExists {
+				return false, nil
+			}
+		}
 		return false, err
 	}
 	return true, nil

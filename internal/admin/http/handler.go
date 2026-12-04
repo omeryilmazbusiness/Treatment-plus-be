@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -88,8 +89,12 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, offset := pageParams(r)
 	desc := true
-	if v := q.Get("order"); v == "asc" {
+	sort := q.Get("sort")
+	if v := strings.ToLower(strings.TrimSpace(q.Get("order"))); v == "asc" {
 		desc = false
+		if strings.TrimSpace(sort) == "" {
+			sort = "created_at"
+		}
 	}
 	out, err := h.svc.ListUsers(r.Context(), domain.UserFilter{
 		Query:     q.Get("q"),
@@ -97,7 +102,7 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		PlanID:    q.Get("plan_id"),
 		SubStatus: q.Get("subscription_status"),
 		Account:   q.Get("account"),
-		Sort:      q.Get("sort"),
+		Sort:      sort,
 		Desc:      desc,
 		Limit:     limit,
 		Offset:    offset,

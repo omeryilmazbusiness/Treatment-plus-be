@@ -26,10 +26,11 @@ func (s *Service) Upload(ctx context.Context, workspaceID id.ID, kind, contentTy
 		return domain.Asset{}, err
 	}
 	ct := sniff(contentType, raw)
+	assetID := id.New()
 	asset := domain.Asset{
-		ID:          id.New(),
+		ID:          assetID,
 		WorkspaceID: workspaceID,
-		Key:         workspaceID.String() + "/" + k.String() + "/" + id.New().String(),
+		Key:         workspaceID.String() + "/" + k.String() + "/" + assetID.String(),
 		Kind:        k,
 		ContentType: ct,
 		Bytes:       raw,
@@ -66,18 +67,6 @@ func (s *Service) Delete(ctx context.Context, workspaceID id.ID, key string) err
 	return s.store.DeleteAsset(ctx, workspaceID, key)
 }
 
-func sniff(declared string, raw []byte) string {
-	if kind := domain.DetectImage(raw); kind != "" {
-		return kind
-	}
-	switch strings.ToLower(strings.TrimSpace(declared)) {
-	case "image/jpeg", "image/jpg":
-		return "image/jpeg"
-	case "image/png":
-		return "image/png"
-	case "image/webp":
-		return "image/webp"
-	default:
-		return declared
-	}
+func sniff(_ string, raw []byte) string {
+	return domain.DetectImage(raw)
 }

@@ -48,7 +48,7 @@ type Asset struct {
 }
 
 func DetectImage(raw []byte) string {
-	if len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 {
+	if len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF {
 		return "image/jpeg"
 	}
 	if len(raw) >= 8 && raw[0] == 0x89 && raw[1] == 0x50 && raw[2] == 0x4E && raw[3] == 0x47 {

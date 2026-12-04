@@ -46,6 +46,7 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	if !ok {
 		return domain.Asset{}, errx.ErrNotFound
 	}
+	a.Bytes = append([]byte(nil), a.Bytes...)
 	return a, nil
 }
 

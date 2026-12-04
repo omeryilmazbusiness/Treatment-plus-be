@@ -158,7 +158,7 @@ func (s ClinicSubscription) IsOneTimeCreditPlan() bool {
 // the one containing now, resetting the counter if a window boundary was crossed.
 // The bool reports whether anything changed (and must be persisted).
 func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) {
-	if s.IsOneTimeCreditPlan() {
+	if s.IsOneTimeCreditPlan() || s.Status == StatusCanceled {
 		return s, false
 	}
 	if s.UsagePeriodStart.IsZero() {

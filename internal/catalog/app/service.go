@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/catalog/domain"
@@ -200,7 +201,10 @@ func (s *Service) GetTreatmentPrice(ctx context.Context, wsID id.ID, treatmentID
 	}
 	_, items, err := s.store.GetDefaultPriceList(ctx, wsID)
 	if err != nil {
-		return 0, t, nil
+		if errors.Is(err, errx.ErrNotFound) {
+			return 0, t, nil
+		}
+		return 0, domain.Treatment{}, err
 	}
 	for _, item := range items {
 		if item.TreatmentID == treatmentID {

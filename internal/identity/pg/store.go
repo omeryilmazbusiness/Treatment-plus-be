@@ -105,7 +105,7 @@ func (s *Store) IsUserDisabled(ctx context.Context, userID id.ID) (bool, error) 
 	).Scan(&disabled)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
+			return true, nil
 		}
 		return false, err
 	}
@@ -280,7 +280,10 @@ func mapWrite(err error) error {
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return errx.New("email_taken", "email already registered", errx.ErrConflict)
+		if pgErr.ConstraintName == "" || pgErr.ConstraintName == "users_email_key" || pgErr.ConstraintName == "tp_users_email_key" {
+			return errx.New("email_taken", "email already registered", errx.ErrConflict)
+		}
+		return errx.New("conflict", "duplicate resource", errx.ErrConflict)
 	}
 	return err
 }

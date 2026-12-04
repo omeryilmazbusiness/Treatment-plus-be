@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
 
@@ -89,21 +90,28 @@ const (
 )
 
 func ParseEventKind(raw string) EventKind {
+	if k, err := ValidateEventKind(raw); err == nil {
+		return k
+	}
+	return EventKind(raw)
+}
+
+func ValidateEventKind(raw string) (EventKind, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case string(EventOpened):
-		return EventOpened
+		return EventOpened, nil
 	case string(EventSectionViewed):
-		return EventSectionViewed
+		return EventSectionViewed, nil
 	case string(EventVizPlayed):
-		return EventVizPlayed
+		return EventVizPlayed, nil
 	case string(EventCTA):
-		return EventCTA
+		return EventCTA, nil
 	case string(EventAccepted):
-		return EventAccepted
+		return EventAccepted, nil
 	case string(EventPDFDownloaded):
-		return EventPDFDownloaded
+		return EventPDFDownloaded, nil
 	default:
-		return EventKind(raw)
+		return "", errx.New("invalid_event_kind", "unsupported event kind", errx.ErrInvalid)
 	}
 }
 

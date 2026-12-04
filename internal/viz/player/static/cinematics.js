@@ -513,7 +513,9 @@ function attachDirectorMat(mesh, uniforms, key, isSaliva = false) {
     return;
   }
   if (!mesh.userData._dirPrev) mesh.userData._dirPrev = mesh.material;
-  const m = mesh.material.clone();
+  const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  if (!srcMat || typeof srcMat.clone !== "function") return;
+  const m = srcMat.clone();
   if (key.includes("section") && !isSaliva) m.side = THREE.DoubleSide;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uPulse = uniforms.uPulse;

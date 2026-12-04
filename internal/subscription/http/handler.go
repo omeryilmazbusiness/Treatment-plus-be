@@ -34,11 +34,21 @@ func (h *Handler) Register(r chi.Router) {
 		}
 		r.Get("/subscriptions/plans", h.listPlans)
 		r.Get("/subscriptions/current", h.getCurrentSubscription)
-		r.Post("/subscriptions/subscribe", h.subscribe)
-		r.Post("/subscriptions/change-tier", h.changeTier)
-		r.Post("/subscriptions/addons", h.purchaseAddon)
-		r.Post("/subscriptions/cancel", h.cancelSubscription)
+		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.subscribe))
+		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.changeTier))
+		r.Post("/subscriptions/addons", h.forbidAdmin(h.purchaseAddon))
+		r.Post("/subscriptions/cancel", h.forbidAdmin(h.cancelSubscription))
 	})
+}
+
+func (h *Handler) forbidAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ctxkey.Role(r.Context()) == "admin" {
+			httpx.WriteError(w, errx.New("admin_has_no_subscription", "admin accounts have no subscription", errx.ErrForbidden))
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (h *Handler) listPlans(w http.ResponseWriter, r *http.Request) {

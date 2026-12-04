@@ -16,7 +16,10 @@ import (
 // BlockedChecker reports whether a user has been suspended by an admin.
 type BlockedChecker func(ctx context.Context, userID id.ID) (bool, error)
 
-const blockedCacheTTL = 15 * time.Second
+const (
+	blockedCacheTTL     = 15 * time.Second
+	blockedCacheMaxSize = 4096
+)
 
 type blockedEntry struct {
 	blocked bool
@@ -69,6 +72,16 @@ func (j *JWT) isBlocked(ctx context.Context, userID id.ID) bool {
 		return false
 	}
 	g.mu.Lock()
+	if len(g.cache) >= blockedCacheMaxSize {
+		for k, v := range g.cache {
+			if !now.Before(v.until) {
+				delete(g.cache, k)
+			}
+		}
+		if len(g.cache) >= blockedCacheMaxSize {
+			clear(g.cache)
+		}
+	}
 	g.cache[userID] = blockedEntry{blocked: blocked, until: now.Add(blockedCacheTTL)}
 	g.mu.Unlock()
 	return blocked

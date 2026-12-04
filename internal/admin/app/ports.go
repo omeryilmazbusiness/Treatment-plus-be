@@ -16,6 +16,7 @@ type Target struct {
 	Email       string
 	Role        string
 	IsRootAdmin bool
+	Disabled    bool
 }
 
 type NewAdmin struct {

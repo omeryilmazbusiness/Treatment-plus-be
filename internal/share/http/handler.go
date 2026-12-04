@@ -69,6 +69,11 @@ func (h *Handler) createShareLink(w http.ResponseWriter, r *http.Request) {
 	var req createShareRequest
 	_ = httpx.DecodeJSON(r, &req)
 
+	const maxTTLHours = 365 * 24
+	if req.TTLHours < 0 || req.TTLHours > maxTTLHours {
+		httpx.WriteError(w, errx.New("invalid_ttl", "ttl_hours must be between 0 and 8760", errx.ErrInvalid))
+		return
+	}
 	var ttl time.Duration
 	if req.TTLHours > 0 {
 		ttl = time.Duration(req.TTLHours) * time.Hour
@@ -111,13 +116,18 @@ func (h *Handler) revokeShareLink(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	planID, err := id.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, errx.New("invalid_id", "malformed plan id", errx.ErrInvalid))
+		return
+	}
 	linkID, err := id.Parse(chi.URLParam(r, "linkID"))
 	if err != nil {
 		httpx.WriteError(w, errx.New("invalid_id", "malformed link id", errx.ErrInvalid))
 		return
 	}
 
-	if err := h.svc.RevokeShareLink(r.Context(), clinicID, linkID); err != nil {
+	if err := h.svc.RevokePlanShareLink(r.Context(), clinicID, planID, linkID); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
@@ -168,13 +178,18 @@ func (h *Handler) recordPublicEvent(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	kind, err := domain.ValidateEventKind(req.Kind)
+	if err != nil || kind == domain.EventAccepted {
+		httpx.WriteError(w, errx.New("invalid_event_kind", "unsupported event kind", errx.ErrInvalid))
+		return
+	}
 	if req.Metadata == nil {
 		req.Metadata = make(map[string]any)
 	}
 	req.Metadata["ip"] = clientIP(r)
 	req.Metadata["user_agent"] = r.UserAgent()
 
-	err := h.svc.RecordEvent(r.Context(), token, domain.ParseEventKind(req.Kind), req.Metadata)
+	err = h.svc.RecordEvent(r.Context(), token, kind, req.Metadata)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -420,7 +435,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
                 alert('Bu plan zaten daha önce onaylanmıştır.');
                 return;
             }
-            const name = prompt('Lütfen planı onaylamak için Adınızı ve Soyadınızı giriniz:', '%s');
+            const name = prompt('Lütfen planı onaylamak için Adınızı ve Soyadınızı giriniz:', (PLAN_DATA.plan && PLAN_DATA.plan.patient_name) || '');
             if (!name) return;
             try {
                 const res = await fetch('/public/plans/' + PLAN_DATA.token + '/accept', {
@@ -442,8 +457,8 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 </body>
 </html>`,
 		escape(p.Plan.PatientName), escape(p.Clinic.Name),
-		initials(p.Clinic.Name), escape(p.Clinic.Name), escape(p.Clinic.Slogan),
-		whatsAppHeader(p.Clinic.CTA.WhatsAppNumber), p.Clinic.Phone,
+		escape(initials(p.Clinic.Name)), escape(p.Clinic.Name), escape(p.Clinic.Slogan),
+		whatsAppHeader(p.Clinic.CTA.WhatsAppNumber), escape(p.Clinic.Phone),
 		escape(p.Plan.PatientName), escape(p.Clinic.Doctor.Name),
 		p.Plan.CreatedAt.Format("02.01.2006"), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
 		renderWelcome(p.Plan.WelcomeLetter, p.Clinic.WelcomeBody),
@@ -451,11 +466,10 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 		renderVisitsHTML(p.Plan.Visits, p.Plan.Currency),
 		escape(p.Clinic.Doctor.Name), escape(p.Clinic.Doctor.Title),
 		renderDoctorBio(p.Clinic.Doctor.Bio),
-		acceptanceBtnText(p.Accepted), p.Token,
+		acceptanceBtnText(p.Accepted), escape(p.Token),
 		formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
 		whatsAppFooter(p.Clinic.CTA.WhatsAppNumber),
 		string(dataJSON),
-		escape(p.Plan.PatientName),
 	)
 	_, err := w.Write([]byte(html))
 	return err
@@ -466,6 +480,7 @@ func escape(s string) string {
 	s = strings.ReplaceAll(s, "<", "&lt;")
 	s = strings.ReplaceAll(s, ">", "&gt;")
 	s = strings.ReplaceAll(s, "\"", "&quot;")
+	s = strings.ReplaceAll(s, "'", "&#39;")
 	return s
 }
 
@@ -541,7 +556,7 @@ func renderVisitsHTML(visits []app.SharedVisit, curr string) string {
 			for _, item := range v.Items {
 				teethBadge := ""
 				if len(item.Teeth) > 0 {
-					teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">Diş %s</span>`, strings.Join(item.Teeth, ", "))
+					teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">Diş %s</span>`, escape(strings.Join(item.Teeth, ", ")))
 				}
 				sb.WriteString(fmt.Sprintf(`
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/5 text-xs">
@@ -562,21 +577,29 @@ func renderVisitsHTML(visits []app.SharedVisit, curr string) string {
 	return sb.String()
 }
 
+func digitsOnly(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func whatsAppHeader(num string) string {
-	if num == "" {
+	clean := digitsOnly(num)
+	if clean == "" {
 		return ""
 	}
-	clean := strings.ReplaceAll(num, "+", "")
-	clean = strings.ReplaceAll(clean, " ", "")
 	return fmt.Sprintf(`<a href="https://wa.me/%s" target="_blank" class="p-2 rounded-full glass-card hover:bg-emerald-500/20 text-emerald-400 transition"><i data-lucide="message-circle" class="w-4 h-4"></i></a>`, clean)
 }
 
 func whatsAppFooter(num string) string {
-	if num == "" {
+	clean := digitsOnly(num)
+	if clean == "" {
 		return ""
 	}
-	clean := strings.ReplaceAll(num, "+", "")
-	clean = strings.ReplaceAll(clean, " ", "")
 	return fmt.Sprintf(`<a href="https://wa.me/%s" target="_blank" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"><i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp</a>`, clean)
 }
 

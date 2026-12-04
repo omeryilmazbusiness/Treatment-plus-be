@@ -227,6 +227,9 @@ func (s *Store) SetReady(ctx context.Context, wsID id.ID, planID id.ID, snapshot
 	if !ok || row.plan.WorkspaceID != wsID {
 		return false, errx.New("cannot_set_ready", "plan not found", errx.ErrNotFound)
 	}
+	if row.plan.Status == domain.StatusExpired {
+		return false, errx.New("plan_expired", "expired plan cannot be finalized", errx.ErrConflict)
+	}
 	if row.plan.Status != domain.StatusDraft {
 		return false, nil // already ready or past draft (idempotent)
 	}
@@ -274,6 +277,9 @@ func (s *Store) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) error
 	row, ok := s.plans[planID]
 	if !ok || row.plan.WorkspaceID != wsID {
 		return errx.ErrNotFound
+	}
+	if row.plan.Status == domain.StatusAccepted || row.plan.Status == domain.StatusExpired {
+		return errx.New("plan_cannot_reopen", "accepted or expired plans cannot be reopened", errx.ErrConflict)
 	}
 	row.plan.Status = domain.StatusDraft
 	row.plan.UpdatedAt = time.Now().UTC()

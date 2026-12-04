@@ -82,6 +82,9 @@ type PriceItem struct {
 }
 
 func (i PriceItem) Validate() error {
+	if i.TreatmentID.IsZero() {
+		return errx.New("invalid_treatment_id", "treatment id is required", errx.ErrInvalid)
+	}
 	if i.Amount < 0 {
 		return errx.New("invalid_price_item_amount", "amount cannot be negative", errx.ErrInvalid)
 	}

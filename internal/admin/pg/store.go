@@ -384,9 +384,9 @@ func (s *Store) findTarget(ctx context.Context, cond string, arg any) (app.Targe
 		uID, wID pgtype.UUID
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, m.workspace_id, u.email::text, m.role::text, u.is_root_admin
+		SELECT u.id, m.workspace_id, u.email::text, m.role::text, u.is_root_admin, (u.disabled_at IS NOT NULL)
 		FROM tp_users u JOIN tp_memberships m ON m.user_id = u.id
-		WHERE `+cond+` LIMIT 1`, arg).Scan(&uID, &wID, &t.Email, &t.Role, &t.IsRootAdmin)
+		WHERE `+cond+` LIMIT 1`, arg).Scan(&uID, &wID, &t.Email, &t.Role, &t.IsRootAdmin, &t.Disabled)
 	if err != nil {
 		return t, mapNotFound(err, "user_not_found", "user not found")
 	}

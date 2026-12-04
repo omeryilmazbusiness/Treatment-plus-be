@@ -196,6 +196,9 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 	if !ok {
 		return errx.New("subscription_not_found", "clinic has no active subscription", errx.ErrNotFound)
 	}
+	if !sub.UsagePeriodStart.Before(periodStart) {
+		return nil
+	}
 	sub.PlansCreatedCount = 0
 	sub.WebPresentationsCreatedCount = 0
 	sub.BonusPlanQuota = 0

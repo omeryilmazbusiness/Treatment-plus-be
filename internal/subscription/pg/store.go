@@ -39,7 +39,7 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 	}
 	defer rows.Close()
 
-	var out []domain.SubscriptionPlan
+	out := []domain.SubscriptionPlan{}
 	for rows.Next() {
 		var (
 			p            domain.SubscriptionPlan
@@ -54,6 +54,9 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 		}
 		if len(featuresJSON) > 0 {
 			_ = json.Unmarshal(featuresJSON, &p.Features)
+		}
+		if p.Features == nil {
+			p.Features = []string{}
 		}
 		out = append(out, p)
 	}
@@ -84,6 +87,9 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 	}
 	if len(featuresJSON) > 0 {
 		_ = json.Unmarshal(featuresJSON, &p.Features)
+	}
+	if p.Features == nil {
+		p.Features = []string{}
 	}
 	return p, nil
 }
@@ -141,12 +147,18 @@ func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (doma
 		if len(featuresJSON) > 0 {
 			_ = json.Unmarshal(featuresJSON, &out.Plan.Features)
 		}
+		if out.Plan.Features == nil {
+			out.Plan.Features = []string{}
+		}
 		return nil
 	})
 	return out, err
 }
 
 func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicSubscription) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != sub.WorkspaceID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
@@ -199,6 +211,9 @@ func (s *Store) UpsertClinicSubscription(ctx context.Context, sub domain.ClinicS
 }
 
 func (s *Store) IncrementPlanCount(ctx context.Context, clinicID id.ID) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != clinicID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
@@ -220,6 +235,9 @@ func (s *Store) IncrementPlanCount(ctx context.Context, clinicID id.ID) error {
 }
 
 func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.ID) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != clinicID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
@@ -241,6 +259,9 @@ func (s *Store) IncrementWebPresentationCount(ctx context.Context, clinicID id.I
 }
 
 func (s *Store) AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits int) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != clinicID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
@@ -262,23 +283,20 @@ func (s *Store) AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits i
 }
 
 func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != clinicID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
 
-		tag, err := tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 			UPDATE tp_clinic_subscriptions
 			SET plans_created_count = 0, web_presentations_created_count = 0, bonus_plan_quota = 0, usage_period_start = $2, updated_at = now()
-			WHERE workspace_id = $1
+			WHERE workspace_id = $1 AND usage_period_start < $2
 		`, toUUID(clinicID), periodStart)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return errx.New("subscription_not_found", "subscription not found", errx.ErrNotFound)
-		}
-		return nil
+		return err
 	})
 }
 

@@ -376,7 +376,8 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 		current.Diagnoses = current.Situation.Diagnoses()
 	}
 	if in.Diagnoses != nil {
-		current.Situation = domain.MergeSituation(*in.Diagnoses, current.Situation)
+		cleaned := domain.CleanStrings(*in.Diagnoses)
+		current.Situation.GeneralDiagnoses = cleaned
 		current.Diagnoses = current.Situation.Diagnoses()
 	}
 	if in.WelcomeLetter != nil {
@@ -387,6 +388,9 @@ func (s *Service) UpdatePlanHeader(ctx context.Context, wsID id.ID, planID id.ID
 	}
 	if in.BeforeAfterCaseIDs != nil {
 		current.BeforeAfterCaseIDs = domain.CleanStrings(*in.BeforeAfterCaseIDs)
+	}
+	if err := current.Validate(); err != nil {
+		return domain.Plan{}, err
 	}
 	if err := s.planStore.UpdatePlanHeader(ctx, current); err != nil {
 		return domain.Plan{}, err
@@ -480,13 +484,20 @@ func (s *Service) PutItems(ctx context.Context, wsID id.ID, planID id.ID, items 
 		return domain.Plan{}, domain.ErrPlanLocked
 	}
 
+	validVisits := make(map[id.ID]struct{}, len(current.Visits))
+	for _, v := range current.Visits {
+		validVisits[v.ID] = struct{}{}
+	}
+
 	var domainItems []domain.Item
 	for i, it := range items {
 		var itID id.ID
 		if it.ID != nil && *it.ID != "" {
-			if parsed, err := id.Parse(*it.ID); err == nil {
-				itID = parsed
+			parsed, err := id.Parse(*it.ID)
+			if err != nil {
+				return domain.Plan{}, errx.New("invalid_item_id", "invalid item id", errx.ErrInvalid)
 			}
+			itID = parsed
 		}
 		if itID.IsZero() {
 			itID = id.New()
@@ -494,40 +505,52 @@ func (s *Service) PutItems(ctx context.Context, wsID id.ID, planID id.ID, items 
 
 		var visitID *id.ID
 		if it.VisitID != nil && *it.VisitID != "" {
-			if parsed, err := id.Parse(*it.VisitID); err == nil {
-				visitID = &parsed
+			parsed, err := id.Parse(*it.VisitID)
+			if err != nil {
+				return domain.Plan{}, errx.New("invalid_visit_id", "invalid visit id", errx.ErrInvalid)
 			}
+			if _, ok := validVisits[parsed]; !ok {
+				return domain.Plan{}, errx.New("invalid_visit_id", "visit does not belong to this plan", errx.ErrInvalid)
+			}
+			visitID = &parsed
 		}
 
 		var treatID *id.ID
 		treatName := strings.TrimSpace(it.TreatmentName)
 		var unitPrice int64
 		if it.UnitPrice != nil {
+			if *it.UnitPrice < 0 {
+				return domain.Plan{}, errx.New("invalid_unit_price", "unit_price cannot be negative", errx.ErrInvalid)
+			}
 			unitPrice = *it.UnitPrice
 		}
 
 		if it.TreatmentID != nil && *it.TreatmentID != "" {
-			if parsed, err := id.Parse(*it.TreatmentID); err == nil {
-				treatID = &parsed
-				// If name or price is missing, query CatalogReader
-				if s.catalog != nil {
-					_, cName, cPrice, cErr := s.catalog.GetTreatment(ctx, wsID, parsed)
-					if cErr == nil {
-						if treatName == "" {
-							treatName = cName
-						}
-						if it.UnitPrice == nil && cPrice > 0 {
-							unitPrice = cPrice
-						}
-					} else {
-						s.logger().WarnContext(ctx, "catalog lookup failed for treatment", "treatment_id", parsed, "error", cErr)
-					}
+			parsed, err := id.Parse(*it.TreatmentID)
+			if err != nil {
+				return domain.Plan{}, errx.New("invalid_treatment_id", "invalid treatment id", errx.ErrInvalid)
+			}
+			treatID = &parsed
+			// If name or price is missing, query CatalogReader and verify workspace ownership
+			if s.catalog != nil {
+				_, cName, cPrice, cErr := s.catalog.GetTreatment(ctx, wsID, parsed)
+				if cErr != nil {
+					return domain.Plan{}, errx.New("treatment_not_found", "treatment not found in workspace", errx.ErrNotFound)
+				}
+				if treatName == "" {
+					treatName = cName
+				}
+				if it.UnitPrice == nil && cPrice > 0 {
+					unitPrice = cPrice
 				}
 			}
 		}
 
+		if it.Quantity < 0 {
+			return domain.Plan{}, errx.New("invalid_quantity", "quantity cannot be negative", errx.ErrInvalid)
+		}
 		qty := it.Quantity
-		if qty <= 0 {
+		if qty == 0 {
 			qty = 1
 		}
 		orderNum := it.OrderNum
@@ -593,12 +616,21 @@ func (s *Service) PutDiscounts(ctx context.Context, wsID id.ID, planID id.ID, di
 	for i, d := range discounts {
 		var dID id.ID
 		if d.ID != nil && *d.ID != "" {
-			if parsed, err := id.Parse(*d.ID); err == nil {
-				dID = parsed
+			parsed, err := id.Parse(*d.ID)
+			if err != nil {
+				return domain.Plan{}, errx.New("invalid_discount_id", "invalid discount id", errx.ErrInvalid)
 			}
+			dID = parsed
 		}
 		if dID.IsZero() {
 			dID = id.New()
+		}
+		label := strings.TrimSpace(d.Label)
+		if label == "" {
+			return domain.Plan{}, errx.New("invalid_discount_label", "discount label is required", errx.ErrInvalid)
+		}
+		if d.Amount < 0 {
+			return domain.Plan{}, errx.New("invalid_discount_amount", "discount amount cannot be negative", errx.ErrInvalid)
 		}
 		orderNum := d.OrderNum
 		if orderNum == 0 {
@@ -608,7 +640,7 @@ func (s *Service) PutDiscounts(ctx context.Context, wsID id.ID, planID id.ID, di
 			ID:          dID,
 			PlanID:      planID,
 			WorkspaceID: wsID,
-			Label:       strings.TrimSpace(d.Label),
+			Label:       label,
 			Amount:      d.Amount,
 			OrderNum:    orderNum,
 		})
@@ -737,6 +769,9 @@ func (s *Service) SetReady(ctx context.Context, wsID id.ID, planID id.ID) (domai
 	current, err := s.GetPlan(ctx, wsID, planID)
 	if err != nil {
 		return domain.Plan{}, err
+	}
+	if current.Status == domain.StatusExpired {
+		return domain.Plan{}, errx.New("plan_expired", "expired plan cannot be finalized", errx.ErrConflict)
 	}
 	if !current.CanModify() {
 		return current, nil // Already locked or past draft (ready, sent, viewed, accepted) - idempotent success

@@ -42,13 +42,14 @@ func TestIDOR_WorkspaceB_SeesZeroRows_ForWorkspaceA(t *testing.T) {
 	suffix := id.New().String()
 	regA, err := idSvc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik A", Email: "clinic-a-" + suffix + "@test.com", Password: "password123", Role: "clinic",
-		Clinic: identityapp.RequiredClinic("+90 555 111 2233"),
+		Clinic: identityapp.RequiredClinic("+90 555 111 2233"), TermsAccepted: true, TermsVersion: "1.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	regB, err := idSvc.Register(ctx, identityapp.RegisterInput{
 		Name: "Klinik B", Email: "clinic-b-" + suffix + "@test.com", Password: "password123", Role: "personal",
+		TermsAccepted: true, TermsVersion: "1.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)

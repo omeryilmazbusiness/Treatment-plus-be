@@ -22,11 +22,13 @@ type doc struct {
 	snap   domain.Snapshot
 	theme  domain.Theme
 	copy   domain.Copy
+	locale string
 	images app.Images
 }
 
 func (r *Renderer) Render(_ context.Context, snap domain.Snapshot, images app.Images) ([]byte, int, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.AliasNbPages("{nb}")
 	pdf.SetMargins(0, 0, 0)
 	pdf.SetAutoPageBreak(false, 0)
 	pdf.AddUTF8FontFromBytes("sans", "", fontRegular)
@@ -38,6 +40,7 @@ func (r *Renderer) Render(_ context.Context, snap domain.Snapshot, images app.Im
 		snap:   snap,
 		theme:  domain.ThemeFor(firstNonEmpty(snap.Palette, snap.Clinic.Palette)),
 		copy:   domain.CopyFor(effectiveLocale),
+		locale: effectiveLocale,
 		images: images,
 	}
 
@@ -259,7 +262,7 @@ func (d *doc) pageSituation() {
 	d.pdf.CellFormat(178, 6, d.copy.SituationLead, "", 0, "L", false, 0, "")
 	d.odontogram(16, 50, 178, d.snap.Situation.ChartTeeth, d.snap.Situation.ToothFindings)
 	xrayFallback := "Röntgen görüntüsü bulunmamaktadır"
-	if d.snap.Locale == "en" {
+	if useEnglishCopy(d.locale) {
 		xrayFallback = "No X-ray image available"
 	}
 	d.photoOrPlate("xray", d.images.Xray, 16, 100, 178, 150, xrayFallback)
@@ -578,8 +581,13 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 	d.pdf.SetXY(x+146, y+1.5)
 	d.pdf.CellFormat(30, 4.5, d.copy.Line, "", 0, "R", false, 0, "")
 
-	rowY := y + 8.5
 	var sub int64
+	for _, it := range items {
+		if !it.IsPackage {
+			sub += it.LineTotal
+		}
+	}
+	rowY := y + 8.5
 	for i, it := range items {
 		if i >= 14 {
 			break
@@ -636,10 +644,9 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 		d.pdf.SetXY(x+100, rowY)
 		d.pdf.CellFormat(16, 6, fmt.Sprintf("%d", it.Quantity), "", 0, "R", false, 0, "")
 		d.pdf.SetXY(x+116, rowY)
-		d.pdf.CellFormat(30, 6, formatMoney(it.UnitPrice, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(30, 6, formatMoney(it.UnitPrice, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 		d.pdf.SetXY(x+146, rowY)
-		d.pdf.CellFormat(30, 6, formatMoney(it.LineTotal, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
-		sub += it.LineTotal
+		d.pdf.CellFormat(30, 6, formatMoney(it.LineTotal, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 		rowY += 7
 	}
 
@@ -651,7 +658,7 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 		d.pdf.SetXY(x+80, totalsY+12)
 		label := fmt.Sprintf("%d. %s %s", pageIndex+1, d.copy.VisitTitle, d.copy.Subtotal)
 		d.pdf.CellFormat(66, 6, label, "", 0, "L", false, 0, "")
-		d.pdf.CellFormat(32, 6, formatMoney(sub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(32, 6, formatMoney(sub, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 	} else {
 		// Single-visit plan: show subtotal, itemized discounts, and grand total on the same page
 		d.font("", 8.5)

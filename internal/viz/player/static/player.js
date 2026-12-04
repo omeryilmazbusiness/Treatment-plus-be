@@ -242,7 +242,13 @@ class Director {
   }
 
   caption(title, body) {
-    document.getElementById("caption").innerHTML = `<b>${title}</b><span>${body || ""}</span>`;
+    const el = document.getElementById("caption");
+    el.textContent = "";
+    const b = document.createElement("b");
+    b.textContent = title || "";
+    const span = document.createElement("span");
+    span.textContent = body || "";
+    el.append(b, span);
   }
 
   ctx() {

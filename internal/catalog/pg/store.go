@@ -10,6 +10,7 @@ import (
 
 	"github.com/treatment-plus/treatment-plus-be/internal/catalog/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/rls"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/money"
@@ -365,14 +366,19 @@ func (s *Store) GetDefaultPriceList(ctx context.Context, wsID id.ID) (domain.Pri
 }
 
 func (s *Store) SavePriceList(ctx context.Context, pl domain.PriceList) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != pl.WorkspaceID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
 		if pl.IsDefault {
-			_, _ = tx.Exec(ctx, `
+			if _, err := tx.Exec(ctx, `
 				UPDATE tp_price_lists SET is_default = false WHERE workspace_id = $1
-			`, toUUID(pl.WorkspaceID))
+			`, toUUID(pl.WorkspaceID)); err != nil {
+				return err
+			}
 		}
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO tp_price_lists (id, workspace_id, name, currency, is_default, is_active)
@@ -383,6 +389,7 @@ func (s *Store) SavePriceList(ctx context.Context, pl domain.PriceList) error {
 				is_default = EXCLUDED.is_default,
 				is_active = EXCLUDED.is_active,
 				updated_at = now()
+			WHERE tp_price_lists.workspace_id = EXCLUDED.workspace_id
 		`, toUUID(pl.ID), toUUID(pl.WorkspaceID), pl.Name, string(pl.Currency), pl.IsDefault, pl.IsActive)
 		if err != nil {
 			return err
@@ -395,20 +402,45 @@ func (s *Store) SavePriceList(ctx context.Context, pl domain.PriceList) error {
 }
 
 func (s *Store) SavePriceItems(ctx context.Context, wsID id.ID, listID id.ID, items []domain.PriceItem) error {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != wsID.String() {
+		return errx.ErrForbidden
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
+		var exists int
+		if err := tx.QueryRow(ctx, `
+			SELECT 1 FROM tp_price_lists WHERE id = $1 AND workspace_id = $2
+		`, toUUID(listID), toUUID(wsID)).Scan(&exists); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errx.ErrNotFound
+			}
+			return err
+		}
 		for _, it := range items {
-			_, err := tx.Exec(ctx, `
+			var trExists int
+			if err := tx.QueryRow(ctx, `
+				SELECT 1 FROM tp_treatments WHERE id = $1 AND workspace_id = $2
+			`, toUUID(it.TreatmentID), toUUID(wsID)).Scan(&trExists); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return errx.New("treatment_not_found", "treatment not found in workspace", errx.ErrNotFound)
+				}
+				return err
+			}
+			tag, err := tx.Exec(ctx, `
 				INSERT INTO tp_price_items (id, workspace_id, price_list_id, treatment_id, amount)
 				VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (price_list_id, treatment_id) DO UPDATE SET
 					amount = EXCLUDED.amount,
 					updated_at = now()
+				WHERE tp_price_items.workspace_id = EXCLUDED.workspace_id
 			`, toUUID(it.ID), toUUID(wsID), toUUID(listID), toUUID(it.TreatmentID), it.Amount)
 			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errx.ErrForbidden
 			}
 		}
 		return nil

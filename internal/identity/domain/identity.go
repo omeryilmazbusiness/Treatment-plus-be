@@ -100,6 +100,9 @@ func NormalizeEmail(email string) (string, error) {
 	if email == "" {
 		return "", errx.New("invalid_email", "email is required", errx.ErrInvalid)
 	}
+	if n := utf8.RuneCountInString(email); n < 3 || n > 254 {
+		return "", errx.New("invalid_email", "email must be 3–254 characters", errx.ErrInvalid)
+	}
 	addr, err := mail.ParseAddress(email)
 	if err != nil || addr.Address != email {
 		return "", errx.New("invalid_email", "email is invalid", errx.ErrInvalid)

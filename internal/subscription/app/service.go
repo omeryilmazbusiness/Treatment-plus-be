@@ -292,6 +292,11 @@ func (s *Service) PurchaseCreditAddon(ctx context.Context, clinicID id.ID, packI
 		return SubscriptionSummaryDTO{}, errx.New("already_unlimited", "Mevcut paketiniz sınırsız kredi içerdiği için ek pakete gerek yoktur.", errx.ErrInvalid)
 	}
 
+	const maxBonusPlanQuota = 100000
+	if sub.BonusPlanQuota+pack.Credits > maxBonusPlanQuota {
+		return SubscriptionSummaryDTO{}, errx.New("bonus_quota_limit_exceeded", "Maksimum ek kredi limitine ulaşıldı.", errx.ErrInvalid)
+	}
+
 	if err := s.store.AddBonusPlanQuota(ctx, clinicID, pack.Credits); err != nil {
 		return SubscriptionSummaryDTO{}, err
 	}
@@ -304,14 +309,16 @@ func (s *Service) CancelSubscription(ctx context.Context, clinicID id.ID) (Subsc
 		return SubscriptionSummaryDTO{}, errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
 	}
 
-	current, err := s.store.GetClinicSubscription(ctx, clinicID)
+	current, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
 		return SubscriptionSummaryDTO{}, err
 	}
 
 	now := s.clock.Now()
 	current.CancelAtPeriodEnd = true
-	current.CanceledAt = &now
+	if current.CanceledAt == nil {
+		current.CanceledAt = &now
+	}
 	current.UpdatedAt = now
 
 	if err := s.store.UpsertClinicSubscription(ctx, current); err != nil {
@@ -329,7 +336,10 @@ func (s *Service) CanCreatePlan(ctx context.Context, clinicID id.ID, kind string
 	}
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
-		return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+		if errors.Is(err, errx.ErrNotFound) {
+			return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+		}
+		return err
 	}
 
 	now := s.clock.Now()
@@ -366,7 +376,10 @@ func (s *Service) CanCreateDraft(ctx context.Context, clinicID id.ID, kind strin
 	}
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
-		return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+		if errors.Is(err, errx.ErrNotFound) {
+			return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+		}
+		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
 		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create plans", errx.ErrForbidden)
@@ -384,7 +397,10 @@ func (s *Service) CanUsePDFQuota(ctx context.Context, clinicID id.ID) error {
 	}
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
-		return errx.New("subscription_required", "active subscription required to generate PDF presentations", errx.ErrForbidden)
+		if errors.Is(err, errx.ErrNotFound) {
+			return errx.New("subscription_required", "active subscription required to generate PDF presentations", errx.ErrForbidden)
+		}
+		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
 		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to generate PDFs", errx.ErrForbidden)
@@ -408,7 +424,10 @@ func (s *Service) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) 
 	}
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
-		return errx.New("subscription_required", "active subscription required to create web presentations", errx.ErrForbidden)
+		if errors.Is(err, errx.ErrNotFound) {
+			return errx.New("subscription_required", "active subscription required to create web presentations", errx.ErrForbidden)
+		}
+		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
 		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create web presentations", errx.ErrForbidden)

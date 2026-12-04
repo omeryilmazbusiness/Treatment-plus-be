@@ -24,9 +24,8 @@ import (
 const defaultMouthURL = "https://github.com/omeryilmazbusiness/Treatment-plus-be/releases/download/mouth-glb/mouth.glb"
 
 var (
-	mouthOnce sync.Once
+	mouthMu   sync.Mutex
 	mouthPath string
-	mouthErr  error
 )
 
 type Handler struct {
@@ -142,15 +141,29 @@ func ensureMouthModel() (string, error) {
 	if p := findLocalMouth(); p != "" {
 		return p, nil
 	}
-	mouthOnce.Do(func() {
-		url := os.Getenv("VIZ_MODEL_URL")
-		if url == "" {
-			url = defaultMouthURL
+	mouthMu.Lock()
+	defer mouthMu.Unlock()
+	if mouthPath != "" {
+		if st, err := os.Stat(mouthPath); err == nil && !st.IsDir() {
+			return mouthPath, nil
 		}
-		dst := filepath.Join("internal", "viz", "player", "static", "mouth.glb")
-		mouthPath, mouthErr = downloadMouth(url, dst)
-	})
-	return mouthPath, mouthErr
+		mouthPath = ""
+	}
+	if p := findLocalMouth(); p != "" {
+		mouthPath = p
+		return p, nil
+	}
+	url := os.Getenv("VIZ_MODEL_URL")
+	if url == "" {
+		url = defaultMouthURL
+	}
+	dst := filepath.Join("internal", "viz", "player", "static", "mouth.glb")
+	p, err := downloadMouth(url, dst)
+	if err != nil {
+		return "", err
+	}
+	mouthPath = p
+	return p, nil
 }
 
 func downloadMouth(url, dst string) (string, error) {
@@ -171,7 +184,8 @@ func downloadMouth(url, dst string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, copyErr := io.Copy(f, resp.Body)
+	const maxMouthBytes = 512 << 20
+	_, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxMouthBytes))
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(part)

@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -240,9 +241,14 @@ func (h *Handler) createPriceList(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	curr := money.Currency(req.Currency)
-	if !money.ValidCurrency(curr) {
-		curr = money.TRY
+	rawCurr := strings.TrimSpace(req.Currency)
+	curr := money.TRY
+	if rawCurr != "" {
+		curr = money.Currency(strings.ToUpper(rawCurr))
+		if !money.ValidCurrency(curr) {
+			httpx.WriteError(w, errx.New("invalid_currency", "unsupported currency", errx.ErrInvalid))
+			return
+		}
 	}
 	pl, err := h.svc.CreatePriceList(r.Context(), wsID, req.Name, curr, req.IsDefault)
 	if err != nil {

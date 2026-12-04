@@ -136,6 +136,20 @@ func (s *Service) RevokeShareLink(ctx context.Context, clinicID, linkID id.ID) e
 	return s.store.RevokeLink(ctx, clinicID, linkID)
 }
 
+func (s *Service) RevokePlanShareLink(ctx context.Context, clinicID, planID, linkID id.ID) error {
+	if clinicID.IsZero() || planID.IsZero() || linkID.IsZero() {
+		return errx.New("invalid_id", "clinic, plan, and link id are required", errx.ErrInvalid)
+	}
+	link, err := s.store.GetLink(ctx, clinicID, linkID)
+	if err != nil {
+		return err
+	}
+	if link.PlanID != planID {
+		return errx.New("link_not_found", "share link not found for plan", errx.ErrNotFound)
+	}
+	return s.store.RevokeLink(ctx, clinicID, linkID)
+}
+
 type UltimatePlanDTO struct {
 	Token       string                  `json:"token"`
 	PublicURL   string                  `json:"public_url"`
