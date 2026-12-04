@@ -138,11 +138,15 @@ func TestAdminPG_EndToEnd(t *testing.T) {
 	}
 
 	// Free welcome credits.
+	origFT, err := svc.GetFreeTrial(actx)
+	if err != nil {
+		t.Fatalf("get free trial: %v", err)
+	}
 	ft, err := svc.SetFreeTrialCredits(actx, 5)
 	if err != nil || ft.Credits != 5 {
 		t.Fatalf("free trial: %+v %v", ft, err)
 	}
-	defer func() { _, _ = svc.SetFreeTrialCredits(actx, 3) }()
+	defer func() { _, _ = svc.SetFreeTrialCredits(actx, origFT.Credits) }()
 
 	// Package catalog.
 	if _, err := svc.CreatePlan(actx, adminapp.PlanInput{

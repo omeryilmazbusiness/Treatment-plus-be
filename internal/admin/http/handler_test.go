@@ -38,7 +38,7 @@ func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
 			userID: {UserID: userID, WorkspaceID: userWS, Email: "clinic@test.com", Role: "clinic"},
 		},
 		plans: map[string]subdomain.SubscriptionPlan{
-			subdomain.PlanIDFreeTrial: {ID: subdomain.PlanIDFreeTrial, Tier: subdomain.TierClassic, Name: "Ücretsiz Deneme (3 Hak)", BillingInterval: subdomain.IntervalYear, PlanQuota: 3},
+			subdomain.PlanIDFreeTrial: {ID: subdomain.PlanIDFreeTrial, Tier: subdomain.TierClassic, Name: "Ücretsiz Deneme (7 Hak)", BillingInterval: subdomain.IntervalYear, PlanQuota: 7},
 			"classic_monthly":         {ID: "classic_monthly", Tier: subdomain.TierClassic, Name: "Communication", BillingInterval: subdomain.IntervalMonth, PriceCents: 6000, Currency: "USD", PlanQuota: 30, IsActive: true},
 		},
 		subs:     map[id.ID]subdomain.ClinicSubscription{},
@@ -174,11 +174,11 @@ func TestAdminHTTP_RBACAndMutations(t *testing.T) {
 	}
 
 	// Update free trial credits.
-	rec := do(http.MethodPut, "/admin/settings/free-trial", adminTok, map[string]any{"credits": 7})
+	rec := do(http.MethodPut, "/admin/settings/free-trial", adminTok, map[string]any{"credits": 10})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("set free trial: want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if store.plans[subdomain.PlanIDFreeTrial].PlanQuota != 7 {
+	if store.plans[subdomain.PlanIDFreeTrial].PlanQuota != 10 {
 		t.Fatalf("free trial quota not updated: %d", store.plans[subdomain.PlanIDFreeTrial].PlanQuota)
 	}
 

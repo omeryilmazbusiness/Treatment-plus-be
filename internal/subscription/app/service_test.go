@@ -202,7 +202,7 @@ func TestSubscriptionService_WebPresentationQuota(t *testing.T) {
 	}
 }
 
-func TestSubscriptionService_NewClinicGetsThreeFreeCredits(t *testing.T) {
+func TestSubscriptionService_NewClinicGetsSevenFreeCredits(t *testing.T) {
 	ctx := context.Background()
 	store := mem.New()
 	start := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
@@ -214,8 +214,8 @@ func TestSubscriptionService_NewClinicGetsThreeFreeCredits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProvisionNewClinic failed: %v", err)
 	}
-	if sub.PlanQuota != 3 || sub.QuotaRemaining != 3 {
-		t.Fatalf("expected 3 free credits, got quota=%d rem=%d", sub.PlanQuota, sub.QuotaRemaining)
+	if sub.PlanQuota != 7 || sub.QuotaRemaining != 7 {
+		t.Fatalf("expected 7 free credits, got quota=%d rem=%d", sub.PlanQuota, sub.QuotaRemaining)
 	}
 	if sub.AllowsUltimate {
 		t.Fatalf("expected new clinic trial to be PDF-only (classic), got allows_ultimate=true")
@@ -224,8 +224,8 @@ func TestSubscriptionService_NewClinicGetsThreeFreeCredits(t *testing.T) {
 		t.Fatalf("expected web presentation to be forbidden on trial, got %v", err)
 	}
 
-	// Use all 3 free credits
-	for i := 0; i < 3; i++ {
+	// Use all 7 free credits
+	for i := 0; i < 7; i++ {
 		if err := svc.CanUsePDFQuota(ctx, clinicID); err != nil {
 			t.Fatalf("expected credit %d to succeed, got %v", i+1, err)
 		}
@@ -234,7 +234,7 @@ func TestSubscriptionService_NewClinicGetsThreeFreeCredits(t *testing.T) {
 		}
 	}
 	if err := svc.CanUsePDFQuota(ctx, clinicID); !errors.Is(err, errx.ErrForbidden) {
-		t.Fatalf("expected quota exhausted after 3 free credits, got %v", err)
+		t.Fatalf("expected quota exhausted after 7 free credits, got %v", err)
 	}
 
 	// Next month: one-time welcome credits must NOT reset

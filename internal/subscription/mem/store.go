@@ -94,11 +94,11 @@ func New() *Store {
 	s.plans[domain.PlanIDFreeTrial] = domain.SubscriptionPlan{
 		ID:              domain.PlanIDFreeTrial,
 		Tier:            domain.TierClassic,
-		Name:            "Ücretsiz Deneme (3 Hak)",
+		Name:            "Ücretsiz Deneme (7 Hak)",
 		BillingInterval: domain.IntervalYear,
 		PriceCents:      0,
 		Currency:        "USD",
-		PlanQuota:       3,
+		PlanQuota:       7,
 		IsActive:        false,
 		CreatedAt:       now,
 	}

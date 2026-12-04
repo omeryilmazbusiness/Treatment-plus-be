@@ -177,7 +177,7 @@ func (s *Service) Subscribe(ctx context.Context, clinicID id.ID, planID string) 
 	return s.GetCurrentSubscription(ctx, clinicID)
 }
 
-// ProvisionNewClinic gives newly registered clinics 3 free welcome credits without
+// ProvisionNewClinic gives newly registered clinics 7 free welcome credits without
 // selecting a paid package (one-time allowance, does not renew monthly).
 func (s *Service) ProvisionNewClinic(ctx context.Context, clinicID id.ID) (SubscriptionSummaryDTO, error) {
 	if clinicID.IsZero() {
