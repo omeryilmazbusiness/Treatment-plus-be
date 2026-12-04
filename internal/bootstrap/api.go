@@ -21,6 +21,7 @@ import (
 	identitypg "github.com/treatment-plus/treatment-plus-be/internal/identity/pg"
 	mediaapp "github.com/treatment-plus/treatment-plus-be/internal/media/app"
 	mediahttp "github.com/treatment-plus/treatment-plus-be/internal/media/http"
+	medialocalfs "github.com/treatment-plus/treatment-plus-be/internal/media/localfs"
 	mediamem "github.com/treatment-plus/treatment-plus-be/internal/media/mem"
 	medias3 "github.com/treatment-plus/treatment-plus-be/internal/media/s3"
 	outputapp "github.com/treatment-plus/treatment-plus-be/internal/output/app"
@@ -257,9 +258,14 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		docStore = s3Docs
 		log.Info("object storage configured", "backend", "s3", "bucket", cfg.Object.Bucket, "endpoint", cfg.Object.Endpoint)
 	} else {
-		mediaStore = mediamem.New()
+		if fsMedia, err := medialocalfs.New(".data/media"); err == nil {
+			mediaStore = fsMedia
+			log.Info("object storage configured", "backend", "localfs", "dir", ".data/media")
+		} else {
+			mediaStore = mediamem.New()
+			log.Warn("localfs media store init failed, falling back to memory", "err", err)
+		}
 		docStore = outputmem.New()
-		log.Info("object storage configured", "backend", "memory")
 	}
 	mediaSvc := mediaapp.NewService(mediaStore)
 	outputPlanStore := outputpg.New(pool)
