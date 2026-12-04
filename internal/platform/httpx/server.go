@@ -57,6 +57,11 @@ func NewServer(opts Options) *Server {
 		r.ServeHTTP(w, req)
 	})
 
+	r.Post("/api/auth/google", func(w http.ResponseWriter, req *http.Request) {
+		req.URL.Path = "/v1/auth/google"
+		r.ServeHTTP(w, req)
+	})
+
 	r.Route("/v1", func(v1 chi.Router) {
 		for _, reg := range opts.Registrars {
 			if reg != nil {

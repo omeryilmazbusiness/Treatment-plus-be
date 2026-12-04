@@ -52,7 +52,9 @@ func (s *Store) FindByWorkspaceID(ctx context.Context, workspaceID id.ID) (domai
 	if err != nil {
 		return domain.Account{}, mapNotFound(err)
 	}
-	return accountFrom(row), nil
+	acc := accountFrom(row)
+	s.hydrateUserProfile(ctx, &acc.User)
+	return acc, nil
 }
 
 func (s *Store) FindByEmail(ctx context.Context, email string) (domain.Account, error) {
@@ -60,7 +62,23 @@ func (s *Store) FindByEmail(ctx context.Context, email string) (domain.Account, 
 	if err != nil {
 		return domain.Account{}, mapNotFound(err)
 	}
-	return accountFrom(row), nil
+	acc := accountFrom(row)
+	s.hydrateUserProfile(ctx, &acc.User)
+	return acc, nil
+}
+
+func (s *Store) hydrateUserProfile(ctx context.Context, user *domain.User) {
+	var googleSub, fullName, avatarURL string
+	err := s.pool.QueryRow(ctx, `
+		SELECT google_sub, full_name, avatar_url
+		FROM tp_users
+		WHERE id = $1
+	`, toUUID(user.ID)).Scan(&googleSub, &fullName, &avatarURL)
+	if err == nil {
+		user.GoogleSub = googleSub
+		user.Name = fullName
+		user.AvatarURL = avatarURL
+	}
 }
 
 func (s *Store) GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (domain.TermsAcceptance, error) {
@@ -140,6 +158,18 @@ func (t *writeTx) CreateAccount(ctx context.Context, account domain.Account) err
 		PasswordHash: account.User.PasswordHash,
 		Role:         dbgen.IdentityRole(account.Role),
 	})
+	return mapWrite(err)
+}
+
+func (t *writeTx) SaveGoogleProfile(ctx context.Context, userID id.ID, googleSub, fullName, avatarURL string) error {
+	_, err := t.tx.Exec(ctx, `
+		UPDATE tp_users
+		SET google_sub = CASE WHEN $2 <> '' THEN $2 ELSE google_sub END,
+		    full_name  = CASE WHEN $3 <> '' THEN $3 ELSE full_name END,
+		    avatar_url = CASE WHEN $4 <> '' THEN $4 ELSE avatar_url END,
+		    updated_at = now()
+		WHERE id = $1
+	`, toUUID(userID), googleSub, fullName, avatarURL)
 	return mapWrite(err)
 }
 

@@ -24,6 +24,7 @@ type SessionReader interface {
 
 type WriteTx interface {
 	CreateAccount(ctx context.Context, account domain.Account) error
+	SaveGoogleProfile(ctx context.Context, userID id.ID, googleSub, fullName, avatarURL string) error
 	RecordTermsAcceptance(ctx context.Context, acc domain.TermsAcceptance) error
 	SaveSession(ctx context.Context, session domain.Session) error
 	MarkReused(ctx context.Context, sessionID id.ID, at time.Time) error
@@ -42,6 +43,19 @@ type UserGate interface {
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(hash, password string) error
+}
+
+// GoogleClaims holds verified identity fields from a Google ID token.
+type GoogleClaims struct {
+	Subject   string
+	Email     string
+	Name      string
+	Picture   string
+}
+
+// GoogleTokenVerifier validates Google Identity Services JWT credentials.
+type GoogleTokenVerifier interface {
+	Verify(ctx context.Context, credential string) (GoogleClaims, error)
 }
 
 type AccessIssuer interface {

@@ -116,6 +116,25 @@ func (t *writeTx) CreateAccount(_ context.Context, account domain.Account) error
 	return nil
 }
 
+func (t *writeTx) SaveGoogleProfile(_ context.Context, userID id.ID, googleSub, fullName, avatarURL string) error {
+	for wid, acc := range t.store.accounts {
+		if acc.User.ID == userID {
+			if googleSub != "" {
+				acc.User.GoogleSub = googleSub
+			}
+			if fullName != "" {
+				acc.User.Name = fullName
+			}
+			if avatarURL != "" {
+				acc.User.AvatarURL = avatarURL
+			}
+			t.store.accounts[wid] = acc
+			return nil
+		}
+	}
+	return errx.ErrNotFound
+}
+
 func (t *writeTx) RecordTermsAcceptance(_ context.Context, acc domain.TermsAcceptance) error {
 	list := t.store.terms[acc.UserID]
 	for _, existing := range list {

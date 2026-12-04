@@ -231,6 +231,10 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	}
 
 	identitySvc.WithUserGate(identityStore)
+	if googleVerifier := authn.NewGoogleVerifier(cfg.Auth.GoogleClientID); googleVerifier.Enabled() {
+		identitySvc.WithGoogleVerifier(&googleVerifierAdapter{v: googleVerifier})
+		log.Info("google sign-in enabled")
+	}
 	tokens.WithBlockedChecker(identityStore.IsUserDisabled)
 
 	adminSvc := adminapp.NewService(adminpg.New(pool), authn.DefaultArgon2id(), clk, log).WithSessionGuard(tokens)
@@ -766,4 +770,21 @@ func (a *API) Close() {
 	if a.Pool != nil {
 		a.Pool.Close()
 	}
+}
+
+type googleVerifierAdapter struct {
+	v *authn.GoogleVerifier
+}
+
+func (a *googleVerifierAdapter) Verify(ctx context.Context, credential string) (identityapp.GoogleClaims, error) {
+	claims, err := a.v.Verify(ctx, credential)
+	if err != nil {
+		return identityapp.GoogleClaims{}, err
+	}
+	return identityapp.GoogleClaims{
+		Subject: claims.Subject,
+		Email:   claims.Email,
+		Name:    claims.Name,
+		Picture: claims.Picture,
+	}, nil
 }

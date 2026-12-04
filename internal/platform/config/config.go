@@ -52,6 +52,7 @@ type Auth struct {
 	KMSKey          string
 	AccessTTL       time.Duration
 	RefreshTTL      time.Duration
+	GoogleClientID  string
 }
 
 // Admin configures the single root (main) admin account created at startup.
@@ -134,6 +135,7 @@ func Load() (Config, error) {
 			KMSKey:          env("KMS_KEY", ""),
 			AccessTTL:       envDuration("JWT_ACCESS_TTL", 30*24*time.Hour),
 			RefreshTTL:      envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
+			GoogleClientID:  env("GOOGLE_CLIENT_ID", ""),
 		},
 		Admin: Admin{
 			Email:    env("ADMIN_EMAIL", ""),

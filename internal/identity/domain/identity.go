@@ -28,6 +28,9 @@ const (
 type User struct {
 	ID           id.ID
 	Email        string
+	Name         string
+	AvatarURL    string
+	GoogleSub    string
 	PasswordHash string
 	CreatedAt    time.Time
 }

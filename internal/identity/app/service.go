@@ -42,10 +42,21 @@ type LoginInput struct {
 	Password string
 }
 
+type GoogleAuthInput struct {
+	Credential    string
+	Locale        string
+	TermsAccepted bool
+	TermsVersion  string
+	AcceptedIP    string
+	UserAgent     string
+}
+
 type UserView struct {
-	ID    id.ID
-	Email string
-	Role  domain.Role
+	ID        id.ID
+	Email     string
+	Name      string
+	AvatarURL string
+	Role      domain.Role
 }
 
 type WorkspaceView struct {
@@ -83,11 +94,18 @@ type Service struct {
 	dummyHash  string
 	profiles   ProfileProvisioner
 	gate       UserGate
+	google     GoogleTokenVerifier
 }
 
 // WithUserGate lets admins suspend accounts: suspended users cannot log in or refresh.
 func (s *Service) WithUserGate(g UserGate) *Service {
 	s.gate = g
+	return s
+}
+
+// WithGoogleVerifier enables Sign in with Google (GIS) ID token verification.
+func (s *Service) WithGoogleVerifier(v GoogleTokenVerifier) *Service {
+	s.google = v
 	return s
 }
 
@@ -355,6 +373,194 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 	return out, nil
 }
 
+// GoogleAuth verifies a Google Identity Services JWT credential, signs in the
+// matching user or provisions a new clinic workspace on first sign-in, and
+// issues an application session.
+func (s *Service) GoogleAuth(ctx context.Context, in GoogleAuthInput) (AuthResult, error) {
+	if s.google == nil {
+		return AuthResult{}, errx.New("google_auth_disabled", "Google sign-in is not configured", errx.ErrInvalid)
+	}
+	claims, err := s.google.Verify(ctx, in.Credential)
+	if err != nil {
+		return AuthResult{}, err
+	}
+	email, err := domain.NormalizeEmail(claims.Email)
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	now := s.clock.Now()
+	account, err := s.lookup.FindByEmail(ctx, email)
+	if err == nil {
+		if err := s.ensureNotDisabled(ctx, account.User.ID); err != nil {
+			return AuthResult{}, err
+		}
+		session, rawRefresh, err := s.newSession(account.User.ID, account.Workspace.ID, account.Role, id.New(), now)
+		if err != nil {
+			return AuthResult{}, fmt.Errorf("identity google auth: new session: %w", err)
+		}
+		err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
+			if err := tx.SaveGoogleProfile(ctx, account.User.ID, claims.Subject, claims.Name, claims.Picture); err != nil {
+				return fmt.Errorf("identity google auth: save profile: %w", err)
+			}
+			if err := tx.SaveSession(ctx, session); err != nil {
+				return fmt.Errorf("identity google auth: save session: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return AuthResult{}, err
+		}
+		if claims.Name != "" {
+			account.User.Name = claims.Name
+		}
+		if claims.Picture != "" {
+			account.User.AvatarURL = claims.Picture
+		}
+		termsStatus, err := s.termsStatusFor(ctx, account.User.ID)
+		if err != nil {
+			return AuthResult{}, fmt.Errorf("identity google auth: terms status: %w", err)
+		}
+		return s.issue(account, termsStatus, rawRefresh, now)
+	}
+	if !errors.Is(err, errx.ErrNotFound) {
+		return AuthResult{}, fmt.Errorf("identity google auth: lookup email: %w", err)
+	}
+
+	// New user: provision clinic workspace + default settings + welcome credits.
+	workspaceName := deriveGoogleWorkspaceName(claims.Name, email)
+	randomSecret, _, err := domain.NewRefreshSecret()
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity google auth: random secret: %w", err)
+	}
+	passwordHash, err := s.hasher.Hash(randomSecret)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity google auth: hash password: %w", err)
+	}
+
+	userID, workspaceID := id.New(), id.New()
+	role := domain.RoleClinic
+	account = domain.Account{
+		User: domain.User{
+			ID:           userID,
+			Email:        email,
+			Name:         claims.Name,
+			AvatarURL:    claims.Picture,
+			GoogleSub:    claims.Subject,
+			PasswordHash: passwordHash,
+			CreatedAt:    now,
+		},
+		Workspace: domain.Workspace{
+			ID:          workspaceID,
+			OwnerUserID: userID,
+			Name:        workspaceName,
+			Kind:        role,
+			CreatedAt:   now,
+		},
+		Role: role,
+	}
+
+	var termsAcc *domain.TermsAcceptance
+	termsStatus := domain.TermsStatus{
+		CurrentVersion:    domain.CurrentTermsVersion,
+		NeedsReacceptance: true,
+	}
+	if in.TermsAccepted && strings.TrimSpace(in.TermsVersion) != "" {
+		if termsDoc, tErr := domain.ValidateTermsAcceptance(true, in.TermsVersion, in.Locale); tErr == nil {
+			acc := domain.TermsAcceptance{
+				ID:          id.New(),
+				UserID:      userID,
+				WorkspaceID: workspaceID,
+				Version:     termsDoc.Version,
+				Locale:      termsDoc.Locale,
+				SHA256:      termsDoc.SHA256,
+				AcceptedIP:  strings.TrimSpace(in.AcceptedIP),
+				UserAgent:   truncateRunes(in.UserAgent, 512),
+				AcceptedAt:  now,
+			}
+			termsAcc = &acc
+			termsStatus = domain.TermsStatus{
+				AcceptedVersion:   acc.Version,
+				AcceptedAt:        &acc.AcceptedAt,
+				CurrentVersion:    domain.CurrentTermsVersion,
+				NeedsReacceptance: false,
+			}
+		}
+	}
+
+	session, rawRefresh, err := s.newSession(userID, workspaceID, role, id.New(), now)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity google auth: new session: %w", err)
+	}
+
+	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
+		if err := tx.CreateAccount(ctx, account); err != nil {
+			return fmt.Errorf("identity google auth: create account: %w", err)
+		}
+		if err := tx.SaveGoogleProfile(ctx, userID, claims.Subject, claims.Name, claims.Picture); err != nil {
+			return fmt.Errorf("identity google auth: save profile: %w", err)
+		}
+		if termsAcc != nil {
+			if err := tx.RecordTermsAcceptance(ctx, *termsAcc); err != nil {
+				return fmt.Errorf("identity google auth: record terms: %w", err)
+			}
+		}
+		if err := tx.SaveSession(ctx, session); err != nil {
+			return fmt.Errorf("identity google auth: save session: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	if s.profiles != nil {
+		loc := strings.ToLower(strings.TrimSpace(in.Locale))
+		if loc != "tr" && loc != "en" && loc != "ar" && loc != "ru" {
+			loc = "tr"
+		}
+		curr := "USD"
+		if loc == "tr" {
+			curr = "TRY"
+		}
+		signerName := strings.TrimSpace(claims.Name)
+		if signerName == "" {
+			signerName = workspaceName
+		}
+		profile := ClinicProfile{
+			Name:         workspaceName,
+			Slogan:       workspaceName + " · Digital Treatment Planning",
+			Email:        email,
+			SignerName:   signerName,
+			Locale:       loc,
+			Currency:     curr,
+			RequireBrand: false,
+		}
+		provisionCtx := ctxkey.WithClinicID(ctx, workspaceID.String())
+		if err := s.profiles.Provision(provisionCtx, workspaceID, profile); err != nil {
+			return AuthResult{}, fmt.Errorf("identity google auth: provision profile: %w", err)
+		}
+	}
+
+	out, err := s.issue(account, termsStatus, rawRefresh, now)
+	if err != nil {
+		return AuthResult{}, fmt.Errorf("identity google auth: issue token: %w", err)
+	}
+	return out, nil
+}
+
+func deriveGoogleWorkspaceName(name, email string) string {
+	if normalized, err := domain.NormalizeName(name); err == nil {
+		return normalized
+	}
+	local := strings.Split(email, "@")[0]
+	local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
+	if normalized, err := domain.NormalizeName(local); err == nil {
+		return normalized
+	}
+	return "Clinic Workspace"
+}
+
 func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, error) {
 	if rawRefresh == "" {
 		return AuthResult{}, errx.ErrUnauthenticated
@@ -516,9 +722,11 @@ func (s *Service) termsStatusFor(ctx context.Context, userID id.ID) (domain.Term
 func viewOf(a domain.Account, terms domain.TermsStatus) AccountView {
 	return AccountView{
 		User: UserView{
-			ID:    a.User.ID,
-			Email: a.User.Email,
-			Role:  a.Role,
+			ID:        a.User.ID,
+			Email:     a.User.Email,
+			Name:      a.User.Name,
+			AvatarURL: a.User.AvatarURL,
+			Role:      a.Role,
 		},
 		Workspace: WorkspaceView{
 			ID:   a.Workspace.ID,

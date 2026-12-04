@@ -30,6 +30,7 @@ func (h *Handler) Register(r chi.Router) {
 		r.Get("/terms", h.getTerms)
 		r.Post("/register", h.register)
 		r.Post("/login", h.login)
+		r.Post("/google", h.googleAuth)
 		r.Post("/refresh", h.refresh)
 		r.Post("/logout", h.logout)
 		r.Group(func(r chi.Router) {
@@ -168,14 +169,25 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+type googleAuthRequest struct {
+	Credential    string `json:"credential"`
+	IDToken       string `json:"id_token"`
+	Token         string `json:"token"`
+	Locale        string `json:"locale"`
+	TermsAccepted bool   `json:"terms_accepted"`
+	TermsVersion  string `json:"terms_version"`
+}
+
 type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
 type userBody struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
-	Role  string `json:"role"`
+	ID        string `json:"id"`
+	Email     string `json:"email"`
+	Name      string `json:"name,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+	Role      string `json:"role"`
 }
 
 type workspaceBody struct {
@@ -311,6 +323,34 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, toAuth(out))
 }
 
+func (h *Handler) googleAuth(w http.ResponseWriter, r *http.Request) {
+	var req googleAuthRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	credential := strings.TrimSpace(req.Credential)
+	if credential == "" {
+		credential = strings.TrimSpace(req.IDToken)
+	}
+	if credential == "" {
+		credential = strings.TrimSpace(req.Token)
+	}
+	out, err := h.svc.GoogleAuth(r.Context(), app.GoogleAuthInput{
+		Credential:    credential,
+		Locale:        req.Locale,
+		TermsAccepted: req.TermsAccepted,
+		TermsVersion:  req.TermsVersion,
+		AcceptedIP:    clientIP(r),
+		UserAgent:     r.UserAgent(),
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toAuth(out))
+}
+
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 	var req refreshRequest
 	if err := httpx.DecodeJSON(r, &req); err != nil {
@@ -416,7 +456,13 @@ func clientIP(r *http.Request) string {
 }
 
 func userJSON(a app.AccountView) userBody {
-	return userBody{ID: a.User.ID.String(), Email: a.User.Email, Role: string(a.User.Role)}
+	return userBody{
+		ID:        a.User.ID.String(),
+		Email:     a.User.Email,
+		Name:      a.User.Name,
+		AvatarURL: a.User.AvatarURL,
+		Role:      string(a.User.Role),
+	}
 }
 
 func workspaceJSON(a app.AccountView) workspaceBody {
