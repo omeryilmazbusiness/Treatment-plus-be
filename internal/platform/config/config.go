@@ -135,7 +135,7 @@ func Load() (Config, error) {
 			KMSKey:          env("KMS_KEY", ""),
 			AccessTTL:       envDuration("JWT_ACCESS_TTL", 30*24*time.Hour),
 			RefreshTTL:      envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
-			GoogleClientID:  env("GOOGLE_CLIENT_ID", ""),
+			GoogleClientID:  env("GOOGLE_CLIENT_ID", "600210257021-svnld2b8ia8mtea4o3bb9igd35dnntsv.apps.googleusercontent.com"),
 		},
 		Admin: Admin{
 			Email:    env("ADMIN_EMAIL", ""),
