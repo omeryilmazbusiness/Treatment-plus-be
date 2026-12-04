@@ -28,6 +28,14 @@ func TestCurrentTermsDeterministicAndComplete(t *testing.T) {
 	if en.Locale != "en" || len(en.SHA256) != 64 || en.SHA256 == tr1.SHA256 {
 		t.Fatalf("unexpected en terms: locale=%s sha=%s", en.Locale, en.SHA256)
 	}
+	ar := domain.CurrentTerms("ar")
+	if ar.Locale != "ar" || len(ar.SHA256) != 64 || ar.SHA256 == tr1.SHA256 || len(ar.Sections) != 5 {
+		t.Fatalf("unexpected ar terms: locale=%s sha=%s sections=%d", ar.Locale, ar.SHA256, len(ar.Sections))
+	}
+	ru := domain.CurrentTerms("ru")
+	if ru.Locale != "ru" || len(ru.SHA256) != 64 || ru.SHA256 == tr1.SHA256 || len(ru.Sections) != 5 {
+		t.Fatalf("unexpected ru terms: locale=%s sha=%s sections=%d", ru.Locale, ru.SHA256, len(ru.Sections))
+	}
 
 	var hasIPClause, hasLegalRemedies bool
 	for _, s := range tr1.Sections {
