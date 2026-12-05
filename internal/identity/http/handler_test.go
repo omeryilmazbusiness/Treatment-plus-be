@@ -118,14 +118,19 @@ func TestAuthFlowAndIDOR(t *testing.T) {
 	}
 
 	regP := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
-		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+		"name": "Klinik B", "email": "b@clinic.com", "password": "secret-1b", "role": "clinic",
+		"clinic": map[string]string{
+			"phone": "+90 555 222 3344", "email": "info@b-clinic.com", "address": "Bağdat Cad. No:2",
+			"hours": "09:00-18:00", "slogan": "Healthy Smiles", "signer_name": "Dr. B",
+			"locale": "tr", "currency": "TRY", "palette": "navy",
+		},
 		"terms_accepted": true, "terms_version": domain.CurrentTermsVersion,
 	})
 	if regP.Code != http.StatusCreated {
-		t.Fatalf("personal %d %s", regP.Code, regP.Body.String())
+		t.Fatalf("clinic B %d %s", regP.Code, regP.Body.String())
 	}
 	p := decodeAuth(t, regP)
-	if p.User.Role != "personal" {
+	if p.User.Role != "clinic" {
 		t.Fatalf("role %s", p.User.Role)
 	}
 
@@ -218,7 +223,8 @@ func TestTermsEndpointsAndRegisterEnforcement(t *testing.T) {
 
 	// Register without terms_accepted must fail with 422
 	rejectRec := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
-		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+		"name": "Klinik B", "email": "b@clinic.com", "password": "secret-1b", "role": "clinic",
+		"clinic": map[string]string{"phone": "+90 555 222 3344"},
 	})
 	if rejectRec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d %s", rejectRec.Code, rejectRec.Body.String())
@@ -226,7 +232,12 @@ func TestTermsEndpointsAndRegisterEnforcement(t *testing.T) {
 
 	// Register with terms_accepted succeeds, and POST /auth/terms/accept works for authenticated user
 	okRec := doJSON(t, h, http.MethodPost, "/auth/register", "", map[string]any{
-		"name": "Dr Ada", "email": "ada@solo.com", "password": "secret-1b", "role": "personal",
+		"name": "Klinik B", "email": "b@clinic.com", "password": "secret-1b", "role": "clinic",
+		"clinic": map[string]string{
+			"phone": "+90 555 222 3344", "email": "info@b-clinic.com", "address": "Bağdat Cad. No:2",
+			"hours": "09:00-18:00", "slogan": "Healthy Smiles", "signer_name": "Dr. B",
+			"locale": "tr", "currency": "TRY", "palette": "navy",
+		},
 		"terms_accepted": true, "terms_version": doc.Version,
 	})
 	if okRec.Code != http.StatusCreated {

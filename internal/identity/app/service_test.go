@@ -74,19 +74,16 @@ func TestRegisterClinicAndPersonal(t *testing.T) {
 		t.Fatalf("token %s", clinic.Tokens.Access)
 	}
 
-	personal, err := svc.Register(ctx, app.RegisterInput{
+	if _, err := svc.Register(ctx, app.RegisterInput{
 		Name: "Dr Ada", Email: "ada@solo.com", Password: "secret-1a", Role: "personal",
 		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if personal.Account.User.Role != domain.RolePersonal {
-		t.Fatalf("role %s", personal.Account.User.Role)
+	}); !errors.Is(err, errx.ErrInvalid) {
+		t.Fatalf("expected invalid role for personal, got %v", err)
 	}
 
 	if _, err := svc.Register(ctx, app.RegisterInput{
-		Name: "Same Mail", Email: "a@clinic.com", Password: "secret-1a", Role: "personal",
+		Name: "Same Mail", Email: "a@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 222 3344"),
 		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	}); !errors.Is(err, errx.ErrConflict) {
 		t.Fatalf("expected conflict, got %v", err)
@@ -139,7 +136,8 @@ func TestGetWorkspaceIDOR(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := svc.Register(ctx, app.RegisterInput{
-		Name: "Ada", Email: "b@solo.com", Password: "secret-1b", Role: "personal",
+		Name: "Klinik B", Email: "b@clinic.com", Password: "secret-1b", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 222 3344"),
 		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {
@@ -173,13 +171,15 @@ func TestRegisterValidation(t *testing.T) {
 		t.Fatalf("clinic without phone: %v", err)
 	}
 	if _, err := svc.Register(context.Background(), app.RegisterInput{
-		Name: "Dr Ada", Email: "noterms@solo.com", Password: "secret-1a", Role: "personal",
+		Name: "Klinik B", Email: "noterms@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 111 2233"),
 		TermsAccepted: false, TermsVersion: domain.CurrentTermsVersion,
 	}); !errors.Is(err, errx.ErrInvalid) {
 		t.Fatalf("expected invalid when terms not accepted, got %v", err)
 	}
 	if _, err := svc.Register(context.Background(), app.RegisterInput{
-		Name: "Dr Ada", Email: "oldver@solo.com", Password: "secret-1a", Role: "personal",
+		Name: "Klinik B", Email: "oldver@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 111 2233"),
 		TermsAccepted: true, TermsVersion: "0.0.1",
 	}); !errors.Is(err, errx.ErrInvalid) {
 		t.Fatalf("expected invalid when terms version mismatch, got %v", err)

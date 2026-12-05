@@ -11,6 +11,9 @@ import (
 type SubscriptionStore interface {
 	ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error)
 	GetPlan(ctx context.Context, planID string) (domain.SubscriptionPlan, error)
+	ListAddonPacks(ctx context.Context) ([]domain.CreditAddonPack, error)
+	GetAddonPack(ctx context.Context, packID string) (domain.CreditAddonPack, error)
+	IncrementAddonPurchaseCount(ctx context.Context, packID string) error
 	GetClinicSubscription(ctx context.Context, clinicID id.ID) (domain.ClinicSubscription, error)
 	UpsertClinicSubscription(ctx context.Context, sub domain.ClinicSubscription) error
 	IncrementPlanCount(ctx context.Context, clinicID id.ID) error

@@ -54,6 +54,11 @@ type Store interface {
 	UpdatePlan(ctx context.Context, plan subdomain.SubscriptionPlan) error
 	CountPlanSubscribers(ctx context.Context, planID string) (int, error)
 
+	ListAddonPacks(ctx context.Context) ([]subdomain.CreditAddonPack, error)
+	GetAddonPack(ctx context.Context, packID string) (subdomain.CreditAddonPack, error)
+	CreateAddonPack(ctx context.Context, pack subdomain.CreditAddonPack) error
+	UpdateAddonPack(ctx context.Context, pack subdomain.CreditAddonPack) error
+
 	ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]domain.Document, int, error)
 
 	CreateAdmin(ctx context.Context, a NewAdmin) error

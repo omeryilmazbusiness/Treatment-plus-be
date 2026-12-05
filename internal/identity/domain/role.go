@@ -22,24 +22,26 @@ func ParseRole(raw string) (Role, error) {
 	switch Role(strings.ToLower(strings.TrimSpace(raw))) {
 	case RoleClinic:
 		return RoleClinic, nil
-	case RolePersonal:
-		return RolePersonal, nil
 	default:
-		return "", errx.New("invalid_role", "role must be clinic or personal", errx.ErrInvalid)
+		return "", errx.New("invalid_role", "role must be clinic", errx.ErrInvalid)
 	}
 }
 
 func (r Role) Valid() bool {
-	return r == RoleClinic || r == RolePersonal
+	return r == RoleClinic
 }
 
 // ParseAnyRole accepts every role that may appear in a session or token (including admin).
 // Registration must keep using ParseRole, which rejects admin.
 func ParseAnyRole(raw string) (Role, error) {
-	if Role(strings.ToLower(strings.TrimSpace(raw))) == RoleAdmin {
+	switch Role(strings.ToLower(strings.TrimSpace(raw))) {
+	case RoleAdmin:
 		return RoleAdmin, nil
+	case RolePersonal:
+		return RoleClinic, nil
+	default:
+		return ParseRole(raw)
 	}
-	return ParseRole(raw)
 }
 
 func (r Role) IsAdmin() bool { return r == RoleAdmin }

@@ -26,6 +26,7 @@ import (
 type fakeStore struct {
 	targets  map[id.ID]app.Target
 	plans    map[string]subdomain.SubscriptionPlan
+	addons   map[string]subdomain.CreditAddonPack
 	subs     map[id.ID]subdomain.ClinicSubscription
 	audits   []domain.AuditEntry
 	disabled map[id.ID]bool
@@ -40,6 +41,9 @@ func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
 		plans: map[string]subdomain.SubscriptionPlan{
 			subdomain.PlanIDFreeTrial: {ID: subdomain.PlanIDFreeTrial, Tier: subdomain.TierClassic, Name: "Ücretsiz Deneme (7 Hak)", BillingInterval: subdomain.IntervalYear, PlanQuota: 7},
 			"classic_monthly":         {ID: "classic_monthly", Tier: subdomain.TierClassic, Name: "Communication", BillingInterval: subdomain.IntervalMonth, PriceCents: 6000, Currency: "USD", PlanQuota: 30, IsActive: true},
+		},
+		addons: map[string]subdomain.CreditAddonPack{
+			"addon_10": {ID: "addon_10", Label: "+10 Ek Kredi", Credits: 10, PriceCents: 3000, Currency: "USD", SortOrder: 10, IsActive: true},
 		},
 		subs:     map[id.ID]subdomain.ClinicSubscription{},
 		disabled: map[id.ID]bool{},
@@ -114,6 +118,28 @@ func (f *fakeStore) UpdatePlan(_ context.Context, p subdomain.SubscriptionPlan) 
 	return nil
 }
 func (f *fakeStore) CountPlanSubscribers(context.Context, string) (int, error) { return 0, nil }
+func (f *fakeStore) ListAddonPacks(context.Context) ([]subdomain.CreditAddonPack, error) {
+	var out []subdomain.CreditAddonPack
+	for _, p := range f.addons {
+		out = append(out, p)
+	}
+	return out, nil
+}
+func (f *fakeStore) GetAddonPack(_ context.Context, pid string) (subdomain.CreditAddonPack, error) {
+	p, ok := f.addons[pid]
+	if !ok {
+		return subdomain.CreditAddonPack{}, errx.ErrNotFound
+	}
+	return p, nil
+}
+func (f *fakeStore) CreateAddonPack(_ context.Context, p subdomain.CreditAddonPack) error {
+	f.addons[p.ID] = p
+	return nil
+}
+func (f *fakeStore) UpdateAddonPack(_ context.Context, p subdomain.CreditAddonPack) error {
+	f.addons[p.ID] = p
+	return nil
+}
 func (f *fakeStore) ListDocuments(context.Context, domain.DocumentFilter) ([]domain.Document, int, error) {
 	return []domain.Document{}, 0, nil
 }

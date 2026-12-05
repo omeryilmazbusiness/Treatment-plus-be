@@ -32,7 +32,7 @@ func (s *Store) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error
 		       has_digital_signature, has_onboarding_session, features, is_active, created_at
 		FROM tp_subscription_plans
 		WHERE is_active = true
-		ORDER BY price_cents ASC
+		ORDER BY price_cents ASC, id ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -92,6 +92,60 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 		p.Features = []string{}
 	}
 	return p, nil
+}
+
+func (s *Store) ListAddonPacks(ctx context.Context) ([]domain.CreditAddonPack, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, label, description, credits, price_cents, currency, popular, sort_order, is_active, purchase_count, created_at, updated_at
+		FROM tp_credit_addon_packs
+		WHERE is_active = true
+		ORDER BY price_cents ASC, credits ASC, created_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []domain.CreditAddonPack{}
+	for rows.Next() {
+		var p domain.CreditAddonPack
+		if err := rows.Scan(
+			&p.ID, &p.Label, &p.Description, &p.Credits, &p.PriceCents, &p.Currency,
+			&p.Popular, &p.SortOrder, &p.IsActive, &p.PurchaseCount, &p.CreatedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetAddonPack(ctx context.Context, packID string) (domain.CreditAddonPack, error) {
+	var p domain.CreditAddonPack
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, label, description, credits, price_cents, currency, popular, sort_order, is_active, purchase_count, created_at, updated_at
+		FROM tp_credit_addon_packs
+		WHERE id = $1
+	`, packID).Scan(
+		&p.ID, &p.Label, &p.Description, &p.Credits, &p.PriceCents, &p.Currency,
+		&p.Popular, &p.SortOrder, &p.IsActive, &p.PurchaseCount, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.CreditAddonPack{}, errx.New("addon_not_found", "credit addon pack not found", errx.ErrNotFound)
+		}
+		return domain.CreditAddonPack{}, err
+	}
+	return p, nil
+}
+
+func (s *Store) IncrementAddonPurchaseCount(ctx context.Context, packID string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE tp_credit_addon_packs
+		SET purchase_count = purchase_count + 1, updated_at = now()
+		WHERE id = $1
+	`, packID)
+	return err
 }
 
 func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (domain.ClinicSubscription, error) {

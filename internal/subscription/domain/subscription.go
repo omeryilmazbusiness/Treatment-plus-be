@@ -143,9 +143,14 @@ func (s ClinicSubscription) AllowsKind(kind string) bool {
 	return true
 }
 
-// UsagePeriodEnd is when the current monthly PDF allowance window resets.
+// UsagePeriodEnd is when the current monthly PDF allowance window resets,
+// capped at CurrentPeriodEnd when the subscription period ends sooner.
 func (s ClinicSubscription) UsagePeriodEnd() time.Time {
-	return s.UsagePeriodStart.AddDate(0, 1, 0)
+	end := s.UsagePeriodStart.AddDate(0, 1, 0)
+	if !s.CurrentPeriodEnd.IsZero() && s.CurrentPeriodEnd.Before(end) {
+		return s.CurrentPeriodEnd
+	}
+	return end
 }
 
 // IsOneTimeCreditPlan reports whether the subscription is a one-time free/trial plan
@@ -158,7 +163,7 @@ func (s ClinicSubscription) IsOneTimeCreditPlan() bool {
 // the one containing now, resetting the counter if a window boundary was crossed.
 // The bool reports whether anything changed (and must be persisted).
 func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) {
-	if s.IsOneTimeCreditPlan() || s.Status == StatusCanceled {
+	if s.IsOneTimeCreditPlan() || s.Status == StatusCanceled || s.Status == StatusPaused {
 		return s, false
 	}
 	if s.UsagePeriodStart.IsZero() {
@@ -212,16 +217,54 @@ func (s ClinicSubscription) QuotaRemaining() int {
 
 // CreditAddonPack represents a one-time monthly credit top-up pack with fixed pricing.
 type CreditAddonPack struct {
-	ID         string `json:"id"`
-	Credits    int    `json:"credits"`
-	PriceCents int64  `json:"price_cents"`
-	Currency   string `json:"currency"`
+	ID          string    `json:"id"`
+	Label       string    `json:"label"`
+	Description string    `json:"description"`
+	Credits     int       `json:"credits"`
+	PriceCents  int64     `json:"price_cents"`
+	Currency    string    `json:"currency"`
+	Popular       bool      `json:"popular"`
+	SortOrder     int       `json:"sort_order"`
+	IsActive      bool      `json:"is_active"`
+	PurchaseCount int       `json:"purchase_count"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 var CreditAddonPacks = []CreditAddonPack{
-	{ID: "addon_10", Credits: 10, PriceCents: 3000, Currency: "USD"},
-	{ID: "addon_30", Credits: 30, PriceCents: 6000, Currency: "USD"},
-	{ID: "addon_60", Credits: 60, PriceCents: 9000, Currency: "USD"},
+	{
+		ID:          "addon_10",
+		Label:       "+10 Ek Kredi",
+		Description: "Yoğun haftalar için hızlı tek seferlik kredi takviyesi.",
+		Credits:     10,
+		PriceCents:  3000,
+		Currency:    "USD",
+		Popular:     false,
+		SortOrder:   10,
+		IsActive:    true,
+	},
+	{
+		ID:          "addon_30",
+		Label:       "+30 Ek Kredi",
+		Description: "Aylık artışlar için en çok tercih edilen ek kredi paketi.",
+		Credits:     30,
+		PriceCents:  6000,
+		Currency:    "USD",
+		Popular:     true,
+		SortOrder:   20,
+		IsActive:    true,
+	},
+	{
+		ID:          "addon_60",
+		Label:       "+60 Ek Kredi",
+		Description: "Yüksek hacimli dönemler için en avantajlı birim maliyet.",
+		Credits:     60,
+		PriceCents:  9000,
+		Currency:    "USD",
+		Popular:     false,
+		SortOrder:   30,
+		IsActive:    true,
+	},
 }
 
 func FindCreditAddonPack(packID string) (CreditAddonPack, bool) {

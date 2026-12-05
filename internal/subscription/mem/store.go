@@ -130,6 +130,29 @@ func (s *Store) GetPlan(ctx context.Context, planID string) (domain.Subscription
 	return p, nil
 }
 
+func (s *Store) ListAddonPacks(ctx context.Context) ([]domain.CreditAddonPack, error) {
+	out := make([]domain.CreditAddonPack, 0, len(domain.CreditAddonPacks))
+	for _, p := range domain.CreditAddonPacks {
+		if !p.IsActive {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (s *Store) GetAddonPack(ctx context.Context, packID string) (domain.CreditAddonPack, error) {
+	p, ok := domain.FindCreditAddonPack(packID)
+	if !ok {
+		return domain.CreditAddonPack{}, errx.New("addon_not_found", "credit addon pack not found", errx.ErrNotFound)
+	}
+	return p, nil
+}
+
+func (s *Store) IncrementAddonPurchaseCount(_ context.Context, _ string) error {
+	return nil
+}
+
 func (s *Store) GetClinicSubscription(ctx context.Context, clinicID id.ID) (domain.ClinicSubscription, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

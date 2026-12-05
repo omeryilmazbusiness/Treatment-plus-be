@@ -45,6 +45,10 @@ func (h *Handler) Register(r chi.Router) {
 		r.Post("/plans", h.createPlan)
 		r.Patch("/plans/{planID}", h.updatePlan)
 
+		r.Get("/addons", h.listAddons)
+		r.Post("/addons", h.createAddon)
+		r.Patch("/addons/{packID}", h.updateAddon)
+
 		r.Get("/settings/free-trial", h.getFreeTrial)
 		r.Put("/settings/free-trial", h.setFreeTrial)
 
@@ -298,6 +302,68 @@ func (h *Handler) updatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.UpdatePlan(r.Context(), chi.URLParam(r, "planID"), app.PlanPatch(req))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+// ---------------------------------------------------------------- credit addon packs
+
+func (h *Handler) listAddons(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.ListAddonPacks(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, map[string]any{"addons": out})
+}
+
+type createAddonRequest struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Credits     int    `json:"credits"`
+	PriceCents  int64  `json:"price_cents"`
+	Currency    string `json:"currency"`
+	Popular     bool   `json:"popular"`
+	SortOrder   int    `json:"sort_order"`
+	IsActive    bool   `json:"is_active"`
+}
+
+func (h *Handler) createAddon(w http.ResponseWriter, r *http.Request) {
+	var req createAddonRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.svc.CreateAddonPack(r.Context(), app.AddonInput(req))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+type updateAddonRequest struct {
+	Label       *string `json:"label"`
+	Description *string `json:"description"`
+	Credits     *int    `json:"credits"`
+	PriceCents  *int64  `json:"price_cents"`
+	Currency    *string `json:"currency"`
+	Popular     *bool   `json:"popular"`
+	SortOrder   *int    `json:"sort_order"`
+	IsActive    *bool   `json:"is_active"`
+}
+
+func (h *Handler) updateAddon(w http.ResponseWriter, r *http.Request) {
+	var req updateAddonRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.svc.UpdateAddonPack(r.Context(), chi.URLParam(r, "packID"), app.AddonPatch(req))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

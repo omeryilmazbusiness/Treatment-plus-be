@@ -25,6 +25,7 @@ func NewHandler(svc *app.Service, auth *authn.JWT) *Handler {
 func (h *Handler) Register(r chi.Router) {
 	// Public routes
 	r.Get("/public/subscriptions/plans", h.listPlans)
+	r.Get("/public/subscriptions/addons", h.listAddons)
 	r.Get("/public/subscriptions/free-trial", h.getFreeTrial)
 
 	// Authenticated clinic subscription management
@@ -33,6 +34,7 @@ func (h *Handler) Register(r chi.Router) {
 			r.Use(h.auth.Require)
 		}
 		r.Get("/subscriptions/plans", h.listPlans)
+		r.Get("/subscriptions/addons", h.listAddons)
 		r.Get("/subscriptions/current", h.getCurrentSubscription)
 		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.subscribe))
 		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.changeTier))
@@ -58,6 +60,15 @@ func (h *Handler) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"plans": plans})
+}
+
+func (h *Handler) listAddons(w http.ResponseWriter, r *http.Request) {
+	addons, err := h.svc.ListAddonPacks(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"addons": addons})
 }
 
 func (h *Handler) getFreeTrial(w http.ResponseWriter, r *http.Request) {

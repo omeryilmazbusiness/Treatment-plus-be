@@ -11,9 +11,8 @@ func TestParseRole(t *testing.T) {
 	if err != nil || got != RoleClinic {
 		t.Fatalf("got %s %v", got, err)
 	}
-	got, err = ParseRole("personal")
-	if err != nil || got != RolePersonal {
-		t.Fatalf("got %s %v", got, err)
+	if _, err := ParseRole("personal"); err == nil || !errx.Is(err, errx.ErrInvalid) {
+		t.Fatalf("expected personal to be rejected, got %v", err)
 	}
 	if _, err := ParseRole("admin"); err == nil || !errx.Is(err, errx.ErrInvalid) {
 		t.Fatalf("got %v", err)

@@ -186,7 +186,7 @@ type DocumentFilter struct {
 }
 
 var (
-	userRoles  = map[string]bool{"clinic": true, "personal": true, "admin": true}
+	userRoles  = map[string]bool{"clinic": true, "admin": true}
 	userSorts  = map[string]bool{"created_at": true, "email": true, "name": true, "documents": true, "used": true}
 	accountSet = map[string]bool{"active": true, "disabled": true}
 	docStatus  = map[string]bool{"draft": true, "ready": true, "sent": true, "viewed": true, "accepted": true, "expired": true}

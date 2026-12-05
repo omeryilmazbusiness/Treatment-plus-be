@@ -119,4 +119,34 @@ func TestClinicSubscription_RollUsage(t *testing.T) {
 	if got.UsagePeriodStart.IsZero() || got.PlansCreatedCount != 3 {
 		t.Fatalf("zero usage start must fall back to period start: %+v", got)
 	}
+
+	paused := domain.ClinicSubscription{
+		Status:            domain.StatusPaused,
+		UsagePeriodStart:  start,
+		PlansCreatedCount: 5,
+		BonusPlanQuota:    10,
+	}
+	stillPaused, changed := paused.RollUsage(start.AddDate(0, 2, 0))
+	if changed || stillPaused.PlansCreatedCount != 5 || stillPaused.BonusPlanQuota != 10 {
+		t.Fatalf("paused subscription must not roll over usage: %+v changed=%v", stillPaused, changed)
+	}
+}
+
+func TestClinicSubscription_UsagePeriodEndCappedByCurrentPeriodEnd(t *testing.T) {
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	shortEnd := start.AddDate(0, 0, 5)
+	sub := domain.ClinicSubscription{
+		UsagePeriodStart: start,
+		CurrentPeriodEnd: shortEnd,
+	}
+	if !sub.UsagePeriodEnd().Equal(shortEnd) {
+		t.Fatalf("expected UsagePeriodEnd to be capped at %s, got %s", shortEnd, sub.UsagePeriodEnd())
+	}
+
+	longEnd := start.AddDate(0, 3, 0)
+	sub.CurrentPeriodEnd = longEnd
+	expectedMonthly := start.AddDate(0, 1, 0)
+	if !sub.UsagePeriodEnd().Equal(expectedMonthly) {
+		t.Fatalf("expected monthly UsagePeriodEnd %s, got %s", expectedMonthly, sub.UsagePeriodEnd())
+	}
 }

@@ -263,6 +263,11 @@ func (s *Service) ChangeTier(ctx context.Context, clinicID id.ID, newPlanID stri
 	return s.GetCurrentSubscription(ctx, clinicID)
 }
 
+// ListAddonPacks returns all active one-time credit addon packs.
+func (s *Service) ListAddonPacks(ctx context.Context) ([]domain.CreditAddonPack, error) {
+	return s.store.ListAddonPacks(ctx)
+}
+
 // PurchaseCreditAddon loads a one-time extra credit pack onto the clinic's
 // current subscription for the active monthly usage window.
 func (s *Service) PurchaseCreditAddon(ctx context.Context, clinicID id.ID, packID string) (SubscriptionSummaryDTO, error) {
@@ -270,9 +275,15 @@ func (s *Service) PurchaseCreditAddon(ctx context.Context, clinicID id.ID, packI
 		return SubscriptionSummaryDTO{}, errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)
 	}
 
-	pack, ok := domain.FindCreditAddonPack(packID)
-	if !ok {
-		return SubscriptionSummaryDTO{}, errx.New("invalid_addon_pack", "Geçersiz ek kredi paketi.", errx.ErrInvalid)
+	pack, err := s.store.GetAddonPack(ctx, strings.ToLower(strings.TrimSpace(packID)))
+	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return SubscriptionSummaryDTO{}, errx.New("invalid_addon_pack", "Geçersiz ek kredi paketi.", errx.ErrInvalid)
+		}
+		return SubscriptionSummaryDTO{}, err
+	}
+	if !pack.IsActive {
+		return SubscriptionSummaryDTO{}, errx.New("invalid_addon_pack", "Bu ek kredi paketi şu anda satışta değil.", errx.ErrInvalid)
 	}
 
 	sub, err := s.loadRolled(ctx, clinicID)
@@ -300,6 +311,7 @@ func (s *Service) PurchaseCreditAddon(ctx context.Context, clinicID id.ID, packI
 	if err := s.store.AddBonusPlanQuota(ctx, clinicID, pack.Credits); err != nil {
 		return SubscriptionSummaryDTO{}, err
 	}
+	_ = s.store.IncrementAddonPurchaseCount(ctx, pack.ID)
 
 	return s.GetCurrentSubscription(ctx, clinicID)
 }

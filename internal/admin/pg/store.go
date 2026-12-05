@@ -93,8 +93,8 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 	err := s.pool.QueryRow(ctx, `
 		SELECT
 			count(*),
-			count(*) FILTER (WHERE m.role = 'clinic'),
-			count(*) FILTER (WHERE m.role = 'personal'),
+			count(*) FILTER (WHERE m.role <> 'admin'),
+			0,
 			count(*) FILTER (WHERE m.role = 'admin'),
 			count(*) FILTER (WHERE u.disabled_at IS NOT NULL),
 			count(*) FILTER (WHERE m.role <> 'admin' AND u.created_at >= $1),
@@ -138,7 +138,8 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 		SELECT sp.id, sp.name, count(cs.id)
 		FROM tp_subscription_plans sp
 		LEFT JOIN tp_clinic_subscriptions cs ON cs.plan_id = sp.id
-		GROUP BY sp.id, sp.name, sp.price_cents
+		GROUP BY sp.id, sp.name, sp.price_cents, sp.is_active
+		HAVING sp.is_active = true OR sp.id = 'free_trial' OR count(cs.id) > 0
 		ORDER BY sp.price_cents ASC, sp.id ASC
 	`)
 	if err != nil {
@@ -298,7 +299,9 @@ func (s *Store) ListUsers(ctx context.Context, f domain.UserFilter, now time.Tim
 	if f.Query != "" {
 		w.add("(u.email::text ILIKE ? OR w.name ILIKE ?)", likePattern(f.Query))
 	}
-	if f.Role != "" {
+	if f.Role == "clinic" {
+		w.addRaw("m.role <> 'admin'")
+	} else if f.Role != "" {
 		w.add("m.role = ?::identity_role", f.Role)
 	}
 	switch f.PlanID {
@@ -530,6 +533,72 @@ func (s *Store) CountPlanSubscribers(ctx context.Context, planID string) (int, e
 	return n, err
 }
 
+func (s *Store) ListAddonPacks(ctx context.Context) ([]subdomain.CreditAddonPack, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, label, description, credits, price_cents, currency, popular, sort_order, is_active, purchase_count, created_at, updated_at
+		FROM tp_credit_addon_packs
+		ORDER BY price_cents ASC, credits ASC, created_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []subdomain.CreditAddonPack{}
+	for rows.Next() {
+		var p subdomain.CreditAddonPack
+		if err := rows.Scan(
+			&p.ID, &p.Label, &p.Description, &p.Credits, &p.PriceCents, &p.Currency,
+			&p.Popular, &p.SortOrder, &p.IsActive, &p.PurchaseCount, &p.CreatedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetAddonPack(ctx context.Context, packID string) (subdomain.CreditAddonPack, error) {
+	var p subdomain.CreditAddonPack
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, label, description, credits, price_cents, currency, popular, sort_order, is_active, purchase_count, created_at, updated_at
+		FROM tp_credit_addon_packs
+		WHERE id = $1
+	`, packID).Scan(
+		&p.ID, &p.Label, &p.Description, &p.Credits, &p.PriceCents, &p.Currency,
+		&p.Popular, &p.SortOrder, &p.IsActive, &p.PurchaseCount, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return p, mapNotFound(err, "addon_not_found", "credit addon pack not found")
+	}
+	return p, nil
+}
+
+func (s *Store) CreateAddonPack(ctx context.Context, p subdomain.CreditAddonPack) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO tp_credit_addon_packs (
+			id, label, description, credits, price_cents, currency, popular, sort_order, is_active, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+	`, p.ID, p.Label, p.Description, p.Credits, p.PriceCents, p.Currency, p.Popular, p.SortOrder, p.IsActive, p.CreatedAt, p.UpdatedAt)
+	return err
+}
+
+func (s *Store) UpdateAddonPack(ctx context.Context, p subdomain.CreditAddonPack) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE tp_credit_addon_packs
+		SET label = $2, description = $3, credits = $4, price_cents = $5, currency = $6,
+		    popular = $7, sort_order = $8, is_active = $9, updated_at = $10
+		WHERE id = $1
+	`, p.ID, p.Label, p.Description, p.Credits, p.PriceCents, p.Currency, p.Popular, p.SortOrder, p.IsActive, p.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.New("addon_not_found", "credit addon pack not found", errx.ErrNotFound)
+	}
+	return nil
+}
+
 func (s *Store) GetSubscription(ctx context.Context, workspaceID id.ID) (subdomain.ClinicSubscription, error) {
 	var (
 		out        subdomain.ClinicSubscription
@@ -612,7 +681,11 @@ func (s *Store) ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]d
 	if f.Query != "" {
 		w.add("(p.title ILIKE ? OR w.name ILIKE ? OR u.email::text ILIKE ?)", likePattern(f.Query))
 	}
-	if f.Status != "" {
+	if f.Status == "draft" {
+		w.add("p.status = ?", "draft")
+	} else if f.Status == "ready" {
+		w.add("p.status <> ?", "draft")
+	} else if f.Status != "" {
 		w.add("p.status = ?", f.Status)
 	}
 	if f.Kind != "" {

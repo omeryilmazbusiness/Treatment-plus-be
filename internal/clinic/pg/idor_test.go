@@ -48,8 +48,8 @@ func TestIDOR_WorkspaceB_SeesZeroRows_ForWorkspaceA(t *testing.T) {
 		t.Fatal(err)
 	}
 	regB, err := idSvc.Register(ctx, identityapp.RegisterInput{
-		Name: "Klinik B", Email: "clinic-b-" + suffix + "@test.com", Password: "password123", Role: "personal",
-		TermsAccepted: true, TermsVersion: "1.0.0",
+		Name: "Klinik B", Email: "clinic-b-" + suffix + "@test.com", Password: "password123", Role: "clinic",
+		Clinic: identityapp.RequiredClinic("+90 555 222 3344"), TermsAccepted: true, TermsVersion: "1.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)

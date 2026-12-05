@@ -49,7 +49,8 @@ func TestRLSZeroRowsForOtherClinic(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := svc.Register(ctx, identityapp.RegisterInput{
-		Name: "Klinik B", Email: "b-" + suffix + "@clinic.com", Password: "secret-1b", Role: "personal",
+		Name: "Klinik B", Email: "b-" + suffix + "@clinic.com", Password: "secret-1b", Role: "clinic",
+		Clinic:        identityapp.RequiredClinic("+90 555 222 3344"),
 		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
 	})
 	if err != nil {

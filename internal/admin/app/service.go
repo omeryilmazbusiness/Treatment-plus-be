@@ -465,6 +465,143 @@ func (s *Service) UpdatePlan(ctx context.Context, planID string, p PlanPatch) (s
 	return plan, nil
 }
 
+// ---------------------------------------------------------------- credit addon packs
+
+type AddonInput struct {
+	ID          string
+	Label       string
+	Description string
+	Credits     int
+	PriceCents  int64
+	Currency    string
+	Popular     bool
+	SortOrder   int
+	IsActive    bool
+}
+
+type AddonPatch struct {
+	Label       *string
+	Description *string
+	Credits     *int
+	PriceCents  *int64
+	Currency    *string
+	Popular     *bool
+	SortOrder   *int
+	IsActive    *bool
+}
+
+func (s *Service) ListAddonPacks(ctx context.Context) ([]subdomain.CreditAddonPack, error) {
+	if _, err := s.actor(ctx); err != nil {
+		return nil, err
+	}
+	return s.store.ListAddonPacks(ctx)
+}
+
+func (s *Service) CreateAddonPack(ctx context.Context, in AddonInput) (subdomain.CreditAddonPack, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	in.ID = strings.ToLower(strings.TrimSpace(in.ID))
+	if !planIDPattern.MatchString(in.ID) {
+		return subdomain.CreditAddonPack{}, errx.New("invalid_addon_id", "id must be 3-64 chars of a-z, 0-9 and _", errx.ErrInvalid)
+	}
+	if _, err := s.store.GetAddonPack(ctx, in.ID); err == nil {
+		return subdomain.CreditAddonPack{}, errx.New("addon_exists", "an addon pack with this id already exists", errx.ErrConflict)
+	} else if !errors.Is(err, errx.ErrNotFound) {
+		return subdomain.CreditAddonPack{}, err
+	}
+	now := s.clock.Now()
+	pack := subdomain.CreditAddonPack{
+		ID:          in.ID,
+		Label:       in.Label,
+		Description: in.Description,
+		Credits:     in.Credits,
+		PriceCents:  in.PriceCents,
+		Currency:    in.Currency,
+		Popular:     in.Popular,
+		SortOrder:   in.SortOrder,
+		IsActive:    in.IsActive,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := validateAddonPack(&pack); err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	if err := s.store.CreateAddonPack(ctx, pack); err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	s.audit(ctx, actor, "addon.create", nil, map[string]any{"pack_id": pack.ID, "pack": pack})
+	return pack, nil
+}
+
+func (s *Service) UpdateAddonPack(ctx context.Context, packID string, p AddonPatch) (subdomain.CreditAddonPack, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	pack, err := s.store.GetAddonPack(ctx, strings.ToLower(strings.TrimSpace(packID)))
+	if err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	before := pack
+	if p.Label != nil {
+		pack.Label = *p.Label
+	}
+	if p.Description != nil {
+		pack.Description = *p.Description
+	}
+	if p.Credits != nil {
+		pack.Credits = *p.Credits
+	}
+	if p.PriceCents != nil {
+		pack.PriceCents = *p.PriceCents
+	}
+	if p.Currency != nil {
+		pack.Currency = *p.Currency
+	}
+	if p.Popular != nil {
+		pack.Popular = *p.Popular
+	}
+	if p.SortOrder != nil {
+		pack.SortOrder = *p.SortOrder
+	}
+	if p.IsActive != nil {
+		pack.IsActive = *p.IsActive
+	}
+	pack.UpdatedAt = s.clock.Now()
+	if err := validateAddonPack(&pack); err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	if err := s.store.UpdateAddonPack(ctx, pack); err != nil {
+		return subdomain.CreditAddonPack{}, err
+	}
+	s.audit(ctx, actor, "addon.update", nil, map[string]any{"pack_id": pack.ID, "before": before, "after": pack})
+	return pack, nil
+}
+
+func validateAddonPack(p *subdomain.CreditAddonPack) error {
+	p.Label = strings.TrimSpace(p.Label)
+	if p.Label == "" || len([]rune(p.Label)) > 120 {
+		return errx.New("invalid_label", "label is required (max 120 characters)", errx.ErrInvalid)
+	}
+	p.Description = strings.TrimSpace(p.Description)
+	p.Currency = strings.ToUpper(strings.TrimSpace(p.Currency))
+	if p.Currency == "" {
+		p.Currency = "USD"
+	}
+	if len(p.Currency) != 3 {
+		return errx.New("invalid_currency", "currency must be a 3-letter ISO code", errx.ErrInvalid)
+	}
+	if p.Credits <= 0 || p.Credits > 100000 {
+		return errx.New("invalid_credits", "credits must be between 1 and 100000", errx.ErrInvalid)
+	}
+	if p.PriceCents < 0 {
+		return errx.New("invalid_price", "price cannot be negative", errx.ErrInvalid)
+	}
+	return nil
+}
+
 func validatePlan(p *subdomain.SubscriptionPlan) error {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len([]rune(p.Name)) > 120 {
