@@ -340,6 +340,21 @@ func (s *Service) CancelSubscription(ctx context.Context, clinicID id.ID) (Subsc
 	return s.GetCurrentSubscription(ctx, clinicID)
 }
 
+func inactiveSubscriptionErr(sub domain.ClinicSubscription, action string) error {
+	if sub.Status == domain.StatusPaused {
+		return errx.New(
+			"subscription_inactive",
+			"Aboneliğiniz duraklatılmış durumda. "+action+" için lütfen aboneliğinizi aktifleştirin.",
+			errx.ErrForbidden,
+		)
+	}
+	return errx.New(
+		"subscription_inactive",
+		"Aboneliğinizin süresi dolmuş veya aktif değil. "+action+" için lütfen paketinizi yenileyin.",
+		errx.ErrForbidden,
+	)
+}
+
 // CanCreatePlan verifies that the clinic has an active subscription, allows the requested plan kind,
 // and has not exhausted their period quota.
 func (s *Service) CanCreatePlan(ctx context.Context, clinicID id.ID, kind string) error {
@@ -349,22 +364,22 @@ func (s *Service) CanCreatePlan(ctx context.Context, clinicID id.ID, kind string
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
-			return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+			return errx.New("subscription_required", "Tedavi planı oluşturabilmek için aktif bir aboneliğiniz olmalıdır.", errx.ErrForbidden)
 		}
 		return err
 	}
 
 	now := s.clock.Now()
 	if !sub.IsActive(now) {
-		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create plans", errx.ErrForbidden)
+		return inactiveSubscriptionErr(sub, "Yeni tedavi planı oluşturmak")
 	}
 
 	if !sub.AllowsKind(kind) {
-		return errx.New("upgrade_required", "ultimate subscription tier required for interactive 3D presentations", errx.ErrForbidden)
+		return errx.New("upgrade_required", "İnteraktif 3D sunumu oluşturmak için Professional paketine yükseltmeniz gerekir.", errx.ErrForbidden)
 	}
 
 	if sub.IsQuotaExceeded() {
-		return errx.New("quota_exceeded", "monthly PDF allowance reached; buy an extra PDF pack or wait for the next monthly window", errx.ErrForbidden)
+		return errx.New("quota_exceeded", "Aylık belge krediniz doldu. Ek kredi paketi satın alabilir veya yeni dönem başlangıcını bekleyebilirsiniz.", errx.ErrForbidden)
 	}
 
 	return nil
@@ -389,15 +404,15 @@ func (s *Service) CanCreateDraft(ctx context.Context, clinicID id.ID, kind strin
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
-			return errx.New("subscription_required", "active subscription required to create treatment plans", errx.ErrForbidden)
+			return errx.New("subscription_required", "Tedavi planı oluşturabilmek için aktif bir aboneliğiniz olmalıdır.", errx.ErrForbidden)
 		}
 		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
-		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create plans", errx.ErrForbidden)
+		return inactiveSubscriptionErr(sub, "Yeni tedavi planı oluşturmak")
 	}
 	if !sub.AllowsKind(kind) {
-		return errx.New("upgrade_required", "ultimate subscription tier required for interactive 3D presentations", errx.ErrForbidden)
+		return errx.New("upgrade_required", "İnteraktif 3D sunumu oluşturmak için Professional paketine yükseltmeniz gerekir.", errx.ErrForbidden)
 	}
 	return nil
 }
@@ -410,12 +425,12 @@ func (s *Service) CanUsePDFQuota(ctx context.Context, clinicID id.ID) error {
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
-			return errx.New("subscription_required", "active subscription required to generate PDF presentations", errx.ErrForbidden)
+			return errx.New("subscription_required", "PDF sunumu oluşturabilmek için aktif bir aboneliğiniz olmalıdır.", errx.ErrForbidden)
 		}
 		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
-		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to generate PDFs", errx.ErrForbidden)
+		return inactiveSubscriptionErr(sub, "PDF sunumu oluşturmak")
 	}
 	if sub.IsQuotaExceeded() {
 		return errx.New("quota_exceeded", "Aylık belge krediniz doldu. Ek kredi paketi satın alabilir veya yeni dönem başlangıcını bekleyebilirsiniz.", errx.ErrForbidden)
@@ -437,12 +452,12 @@ func (s *Service) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) 
 	sub, err := s.loadRolled(ctx, clinicID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
-			return errx.New("subscription_required", "active subscription required to create web presentations", errx.ErrForbidden)
+			return errx.New("subscription_required", "Web sunumu oluşturabilmek için aktif bir aboneliğiniz olmalıdır.", errx.ErrForbidden)
 		}
 		return err
 	}
 	if !sub.IsActive(s.clock.Now()) {
-		return errx.New("subscription_inactive", "your subscription is expired or inactive; please renew to create web presentations", errx.ErrForbidden)
+		return inactiveSubscriptionErr(sub, "Web sunumu oluşturmak")
 	}
 	if !sub.Plan.HasPatientPortal && !sub.Plan.Tier.AllowsUltimate() {
 		return errx.New("upgrade_required", "İnteraktif web sunumu oluşturmak için Professional paketine yükseltmeniz gerekir.", errx.ErrForbidden)
