@@ -109,7 +109,11 @@ func ParseCode(s string) (Code, error) {
 	}
 	// Token n-gram fallback (longest multi-word phrase first) for descriptive clinical names
 	// e.g. "Üst Çene Zirkonyum Kuron" or "Kompozit Dolgu (2 Yüzlü)".
+	// Cap token count to prevent quadratic CPU abuse on untrusted input.
 	tokens := strings.Split(raw, "_")
+	if len(tokens) > 12 {
+		tokens = tokens[:12]
+	}
 	for width := len(tokens) - 1; width >= 1; width-- {
 		for start := 0; start+width <= len(tokens); start++ {
 			sub := strings.Join(tokens[start:start+width], "_")

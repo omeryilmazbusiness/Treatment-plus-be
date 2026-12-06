@@ -13,7 +13,7 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=build /out/api /out/worker /out/migrate /app/
-COPY db/migrations /app/db/migrations
+RUN mkdir -p /app/.data/media && chown -R nobody:nobody /app/.data
 EXPOSE 8080
 USER nobody
 # CMD (not ENTRYPOINT) so Railway can run /app/worker or /app/migrate.

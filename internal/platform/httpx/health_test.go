@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/treatment-plus/treatment-plus-be/internal/platform/config"
 )
 
 type stubReady struct {
@@ -51,5 +55,18 @@ func TestReadyzOK(t *testing.T) {
 	h(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func TestRewriteURLEncodedTokenDoesNotRecurse(t *testing.T) {
+	srv := NewServer(Options{
+		Config: config.Config{},
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/p/foo%20bar", nil)
+	srv.Router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unmatched rewritten route, got %d", rec.Code)
 	}
 }

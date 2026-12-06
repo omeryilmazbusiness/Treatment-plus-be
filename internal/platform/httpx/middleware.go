@@ -12,7 +12,7 @@ const headerRequestID = "X-Request-Id"
 
 func requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rid := r.Header.Get(headerRequestID)
+		rid := sanitizeRequestID(r.Header.Get(headerRequestID))
 		if rid == "" {
 			rid = id.New().String()
 		}
@@ -20,6 +20,20 @@ func requestID(next http.Handler) http.Handler {
 		ctx := ctxkey.WithTraceID(r.Context(), rid)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func sanitizeRequestID(raw string) string {
+	if len(raw) == 0 || len(raw) > 64 {
+		return ""
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		valid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+		if !valid {
+			return ""
+		}
+	}
+	return raw
 }
 
 func securityHeaders(next http.Handler) http.Handler {

@@ -128,6 +128,9 @@ func (s *Service) loadRolled(ctx context.Context, clinicID id.ID) (domain.Clinic
 		if err := s.store.ResetUsage(ctx, clinicID, rolled.UsagePeriodStart); err != nil {
 			return domain.ClinicSubscription{}, err
 		}
+		if refreshed, err := s.store.GetClinicSubscription(ctx, clinicID); err == nil {
+			return refreshed, nil
+		}
 	}
 	return rolled, nil
 }

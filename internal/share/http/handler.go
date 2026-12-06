@@ -401,7 +401,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
                 <button onclick="acceptPlan()" id="acceptBtn" class="w-full py-3.5 px-6 rounded-xl gradient-brand text-white font-bold text-sm shadow-lg shadow-cyan-500/25 hover:opacity-90 active:scale-[0.98] transition">
                     %s
                 </button>
-                <a href="/public/plans/%s/pdf" download class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 transition">
+                <a href="/v1/public/plans/%s/pdf" download class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 transition">
                     <i data-lucide="file-down" class="w-4 h-4 text-cyan-400"></i> Klasik PDF Versiyonunu İndir
                 </a>
             </div>
@@ -424,7 +424,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
         lucide.createIcons();
 
         // Send telemetry: opened
-        fetch('/public/plans/' + PLAN_DATA.token + '/events', {
+        fetch('/v1/public/plans/' + PLAN_DATA.token + '/events', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ kind: 'opened', metadata: { width: window.innerWidth } })
@@ -438,7 +438,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
             const name = prompt('Lütfen planı onaylamak için Adınızı ve Soyadınızı giriniz:', (PLAN_DATA.plan && PLAN_DATA.plan.patient_name) || '');
             if (!name) return;
             try {
-                const res = await fetch('/public/plans/' + PLAN_DATA.token + '/accept', {
+                const res = await fetch('/v1/public/plans/' + PLAN_DATA.token + '/accept', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ signature: name })

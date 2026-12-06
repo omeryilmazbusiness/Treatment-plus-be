@@ -66,14 +66,23 @@ func parseArgon(encoded string) (memory uint32, timeCost uint32, threads uint8, 
 	if _, err = fmt.Sscanf(parts[2], "v=%d", &version); err != nil {
 		return 0, 0, 0, nil, nil, err
 	}
+	if version != argon2.Version {
+		return 0, 0, 0, nil, nil, fmt.Errorf("argon2: unsupported version %d", version)
+	}
 	if _, err = fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &timeCost, &threads); err != nil {
 		return 0, 0, 0, nil, nil, err
+	}
+	if memory == 0 || timeCost == 0 || threads == 0 {
+		return 0, 0, 0, nil, nil, fmt.Errorf("argon2: invalid parameters")
 	}
 	if salt, err = base64.RawStdEncoding.DecodeString(parts[4]); err != nil {
 		return 0, 0, 0, nil, nil, err
 	}
 	if hash, err = base64.RawStdEncoding.DecodeString(parts[5]); err != nil {
 		return 0, 0, 0, nil, nil, err
+	}
+	if len(salt) == 0 || len(hash) == 0 {
+		return 0, 0, 0, nil, nil, fmt.Errorf("argon2: empty salt or hash")
 	}
 	return memory, timeCost, threads, salt, hash, nil
 }

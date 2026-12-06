@@ -111,6 +111,7 @@ func MigrateUp(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error 
 			"tables", tables,
 			"hint", "if schema_migrations has a stale version from before migration squash, drop schema_migrations (or reset public schema) and redeploy",
 		)
+		return fmt.Errorf("migrate: expected table tp_users missing after migration (version=%d dirty=%v)", afterVer, afterDirty)
 	}
 	return nil
 }

@@ -72,8 +72,13 @@ func (s *Store) SaveAsset(ctx context.Context, asset domain.Asset) error {
 	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != asset.WorkspaceID.String() {
 		return errx.ErrForbidden
 	}
-	if !strings.HasPrefix(asset.Key, asset.WorkspaceID.String()+"/") || strings.Contains(asset.Key, "..") {
+	if _, err := domain.ValidateKey(asset.WorkspaceID, asset.Key); err != nil {
 		return errx.ErrForbidden
+	}
+
+	cacheControl := "public, max-age=31536000, immutable"
+	if asset.Kind.IsPHI() {
+		cacheControl = "private, no-store"
 	}
 
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
@@ -82,7 +87,7 @@ func (s *Store) SaveAsset(ctx context.Context, asset domain.Asset) error {
 		Body:          bytes.NewReader(asset.Bytes),
 		ContentType:   aws.String(asset.ContentType),
 		ContentLength: aws.Int64(int64(len(asset.Bytes))),
-		CacheControl:  aws.String("public, max-age=31536000, immutable"),
+		CacheControl:  aws.String(cacheControl),
 		Metadata: map[string]string{
 			"workspace_id": asset.WorkspaceID.String(),
 			"asset_id":     asset.ID.String(),
@@ -100,7 +105,7 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 		return domain.Asset{}, errx.ErrNotFound
 	}
 	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
-	if key == "" || !strings.HasPrefix(key, workspaceID.String()+"/") || strings.Contains(key, "..") {
+	if _, err := domain.ValidateKey(workspaceID, key); err != nil {
 		return domain.Asset{}, errx.ErrNotFound
 	}
 
@@ -124,9 +129,9 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 		return domain.Asset{}, errx.New("media_too_large", "stored image exceeds max size", errx.ErrInvalid)
 	}
 
-	ct := aws.ToString(out.ContentType)
-	if ct == "" || ct == "application/octet-stream" {
-		ct = domain.DetectImage(raw)
+	ct := domain.DetectImage(raw)
+	if ct == "" {
+		return domain.Asset{}, errx.ErrNotFound
 	}
 
 	asset := domain.Asset{
@@ -149,7 +154,7 @@ func (s *Store) DeleteAsset(ctx context.Context, workspaceID id.ID, key string) 
 		return errx.ErrForbidden
 	}
 	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
-	if key == "" || !strings.HasPrefix(key, workspaceID.String()+"/") || strings.Contains(key, "..") {
+	if _, err := domain.ValidateKey(workspaceID, key); err != nil {
 		return errx.ErrForbidden
 	}
 

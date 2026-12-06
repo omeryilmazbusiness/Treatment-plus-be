@@ -105,16 +105,34 @@ func (o Object) validate() error {
 func Load() (Config, error) {
 	_ = godotenv.Load()
 
+	httpAddr := env("HTTP_ADDR", "")
+	if httpAddr == "" {
+		if port := env("PORT", ""); port != "" {
+			if strings.HasPrefix(port, ":") {
+				httpAddr = port
+			} else {
+				httpAddr = ":" + port
+			}
+		} else {
+			httpAddr = ":8080"
+		}
+	}
+	appEnv := env("APP_ENV", "local")
+	defaultDBURL := ""
+	if appEnv == "local" || appEnv == "dev" || appEnv == "test" {
+		defaultDBURL = "postgres://treatment:treatment@localhost:5434/treatment_plus?sslmode=disable"
+	}
+
 	cfg := Config{
 		App: App{
-			Env:       env("APP_ENV", "local"),
+			Env:       appEnv,
 			Version:   env("APP_VERSION", "0.0.0"),
 			URL:       env("APP_URL", "http://localhost:8080"),
 			LogLevel:  env("LOG_LEVEL", "info"),
 			LogFormat: env("LOG_FORMAT", "json"),
 		},
 		HTTP: HTTP{
-			Addr:            env("HTTP_ADDR", ":8080"),
+			Addr:            httpAddr,
 			ReadTimeout:     envDuration("HTTP_READ_TIMEOUT", 10*time.Second),
 			WriteTimeout:    envDuration("HTTP_WRITE_TIMEOUT", 15*time.Second),
 			IdleTimeout:     envDuration("HTTP_IDLE_TIMEOUT", 60*time.Second),
@@ -123,7 +141,7 @@ func Load() (Config, error) {
 			CORSOrigins:     splitCSV(env("CORS_ORIGINS", "http://localhost:3000")),
 		},
 		Database: Database{
-			URL:             env("DATABASE_URL", "postgres://treatment:treatment@localhost:5434/treatment_plus?sslmode=disable"),
+			URL:             env("DATABASE_URL", defaultDBURL),
 			MaxConns:        int32(envInt("DB_MAX_CONNS", 20)),
 			MinConns:        int32(envInt("DB_MIN_CONNS", 2)),
 			MaxConnLifetime: envDuration("DB_MAX_CONN_LIFETIME", 45*time.Minute),

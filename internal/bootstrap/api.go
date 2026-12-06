@@ -141,7 +141,7 @@ func toClinicStats(in []identityapp.ClinicStat) []clinicdomain.Stat {
 	return out
 }
 
-func provisionClinic(svc *clinicapp.Service, sub *subapp.Service) identityapp.ProfileFunc {
+func provisionClinic(svc *clinicapp.Service, sub *subapp.Service, log *slog.Logger) identityapp.ProfileFunc {
 	return func(ctx context.Context, wsID id.ID, profile identityapp.ClinicProfile) error {
 		_, err := svc.Onboard(ctx, wsID, clinicapp.OnboardInput{
 			Name:        profile.Name,
@@ -181,7 +181,9 @@ func provisionClinic(svc *clinicapp.Service, sub *subapp.Service) identityapp.Pr
 		}
 		if sub != nil {
 			// Auto-provision 7 free welcome credits (PDF-only starter trial) for newly registered clinics.
-			_, _ = sub.ProvisionNewClinic(ctx, wsID)
+			if _, err := sub.ProvisionNewClinic(ctx, wsID); err != nil && log != nil {
+				log.WarnContext(ctx, "failed to provision welcome credits for new clinic", "workspace_id", wsID, "error", err)
+			}
 		}
 		return nil
 	}
@@ -223,7 +225,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 		tokens,
 		clk,
 		cfg.Auth.RefreshTTL,
-		provisionClinic(clinicSvc, subSvc),
+		provisionClinic(clinicSvc, subSvc, log),
 	)
 	if err != nil {
 		pool.Close()

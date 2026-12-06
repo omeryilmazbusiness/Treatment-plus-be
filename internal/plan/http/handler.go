@@ -60,7 +60,11 @@ func (h *Handler) getWorkspaceID(r *http.Request) (id.ID, error) {
 	if raw == "" {
 		return id.ID{}, errx.ErrUnauthenticated
 	}
-	return id.Parse(raw)
+	wsID, err := id.Parse(raw)
+	if err != nil {
+		return id.ID{}, errx.ErrUnauthenticated
+	}
+	return wsID, nil
 }
 
 // Patient handlers
@@ -284,13 +288,17 @@ func (h *Handler) createUltimate(w http.ResponseWriter, r *http.Request) {
 }
 
 type createPlanRequest struct {
-	PatientID string           `json:"patient_id"`
-	Title     string           `json:"title"`
-	Currency  string           `json:"currency"`
-	Palette   string           `json:"palette"`
-	Locale    string           `json:"locale"`
-	Diagnoses []string         `json:"diagnoses"`
-	Situation domain.Situation `json:"situation"`
+	PatientID          string           `json:"patient_id"`
+	Title              string           `json:"title"`
+	Kind               string           `json:"kind"`
+	Currency           string           `json:"currency"`
+	Palette            string           `json:"palette"`
+	Locale             string           `json:"locale"`
+	WelcomeLetter      string           `json:"welcome_letter"`
+	VideoURL           string           `json:"video_url"`
+	BeforeAfterCaseIDs []string         `json:"before_after_case_ids"`
+	Diagnoses          []string         `json:"diagnoses"`
+	Situation          domain.Situation `json:"situation"`
 }
 
 func (h *Handler) createPlan(w http.ResponseWriter, r *http.Request) {
@@ -310,13 +318,17 @@ func (h *Handler) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pl, err := h.svc.CreatePlan(r.Context(), wsID, app.CreatePlanInput{
-		PatientID: patID,
-		Title:     req.Title,
-		Currency:  req.Currency,
-		Palette:   req.Palette,
-		Locale:    req.Locale,
-		Diagnoses: req.Diagnoses,
-		Situation: req.Situation,
+		PatientID:          patID,
+		Title:              req.Title,
+		Kind:               req.Kind,
+		Currency:           req.Currency,
+		Palette:            req.Palette,
+		Locale:             req.Locale,
+		WelcomeLetter:      req.WelcomeLetter,
+		VideoURL:           req.VideoURL,
+		BeforeAfterCaseIDs: req.BeforeAfterCaseIDs,
+		Diagnoses:          req.Diagnoses,
+		Situation:          req.Situation,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)

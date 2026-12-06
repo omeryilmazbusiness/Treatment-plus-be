@@ -52,7 +52,7 @@ func handleReadyz(checks []Readiness) http.HandlerFunc {
 		for res := range out {
 			if res.err != nil {
 				ok = false
-				checksOut[res.name] = res.err.Error()
+				checksOut[res.name] = "unavailable"
 				continue
 			}
 			checksOut[res.name] = "ok"

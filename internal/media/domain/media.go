@@ -25,6 +25,37 @@ const (
 
 func (k Kind) String() string { return string(k) }
 
+// IsPHI reports whether the media kind may contain patient-identifiable clinical imagery.
+func (k Kind) IsPHI() bool {
+	switch k {
+	case KindXray, KindBefore, KindAfter:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidateKey ensures key strictly matches "{workspaceID}/{validKind}/{filename}"
+// so media endpoints cannot access or delete non-media bucket prefixes (e.g. "{ws}/pdfs/...").
+func ValidateKey(workspaceID id.ID, key string) (Kind, error) {
+	if workspaceID.IsZero() {
+		return "", errx.New("invalid_key", "workspace id required", errx.ErrInvalid)
+	}
+	clean := strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if clean == "" || strings.Contains(clean, "..") || strings.Contains(clean, "\\") {
+		return "", errx.New("invalid_key", "invalid media key", errx.ErrInvalid)
+	}
+	parts := strings.Split(clean, "/")
+	if len(parts) != 3 || parts[0] != workspaceID.String() || parts[1] == "" || parts[2] == "" || parts[2] == "." {
+		return "", errx.New("invalid_key", "invalid media key format", errx.ErrInvalid)
+	}
+	k, err := ParseKind(parts[1])
+	if err != nil {
+		return "", err
+	}
+	return k, nil
+}
+
 func ParseKind(s string) (Kind, error) {
 	switch Kind(strings.ToLower(strings.TrimSpace(s))) {
 	case KindLogo, KindCover, KindAbout, KindTeam, KindDoctor, KindXray, KindLab, KindHotel, KindBefore, KindAfter, KindOther:

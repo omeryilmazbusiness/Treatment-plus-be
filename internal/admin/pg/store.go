@@ -630,6 +630,10 @@ func (s *Store) CreateAddonPack(ctx context.Context, p subdomain.CreditAddonPack
 			id, label, description, credits, price_cents, currency, popular, sort_order, is_active, created_at, updated_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 	`, p.ID, p.Label, p.Description, p.Credits, p.PriceCents, p.Currency, p.Popular, p.SortOrder, p.IsActive, p.CreatedAt, p.UpdatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errx.New("addon_exists", "credit addon pack id already exists", errx.ErrConflict)
+	}
 	return err
 }
 

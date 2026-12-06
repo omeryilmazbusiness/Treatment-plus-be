@@ -49,13 +49,17 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parts := strings.Split(key, "/")
-	if len(parts) < 3 {
+	if len(parts) != 3 {
 		httpx.WriteError(w, errx.New("invalid_key", "invalid media key format", errx.ErrInvalid))
 		return
 	}
 	wsID, err := id.Parse(parts[0])
 	if err != nil {
 		httpx.WriteError(w, errx.New("invalid_key", "invalid workspace id in key", errx.ErrInvalid))
+		return
+	}
+	if _, err := domain.ValidateKey(wsID, key); err != nil {
+		httpx.WriteError(w, err)
 		return
 	}
 
@@ -70,7 +74,11 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", asset.ContentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(asset.Bytes)))
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	if asset.Kind.IsPHI() {
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(asset.Bytes)
 }
@@ -85,6 +93,9 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(domain.MaxBytes + 1<<20); err != nil {
 		httpx.WriteError(w, errx.New("invalid_media", "multipart image is required", errx.ErrInvalid))
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -127,7 +138,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, errx.New("invalid_key", "media key required", errx.ErrInvalid))
 		return
 	}
-	if !strings.HasPrefix(key, wsID.String()+"/") || strings.Contains(key, "..") {
+	if _, err := domain.ValidateKey(wsID, key); err != nil {
 		httpx.WriteError(w, errx.ErrForbidden)
 		return
 	}

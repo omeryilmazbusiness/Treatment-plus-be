@@ -185,11 +185,15 @@ func downloadMouth(url, dst string) (string, error) {
 		return "", err
 	}
 	const maxMouthBytes = 512 << 20
-	_, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxMouthBytes))
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxMouthBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(part)
 		return "", copyErr
+	}
+	if n > maxMouthBytes {
+		_ = os.Remove(part)
+		return "", errx.New("model_too_large", "mouth.glb exceeds max allowed size", errx.ErrInvalid)
 	}
 	if closeErr != nil {
 		_ = os.Remove(part)

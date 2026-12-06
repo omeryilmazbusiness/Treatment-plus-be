@@ -844,6 +844,9 @@ func (s *Service) ListMyComplaints(ctx context.Context, limit, offset int) (doma
 	if items == nil {
 		items = []domain.Complaint{}
 	}
+	for i := range items {
+		items[i].AdminNote = ""
+	}
 	return domain.Page[domain.Complaint]{Items: items, Total: total, Limit: limit, Offset: offset}, nil
 }
 

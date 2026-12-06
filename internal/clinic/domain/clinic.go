@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
@@ -170,6 +171,27 @@ func (s Settings) Validate() error {
 	}
 	if _, err := ParseTemplateID(string(s.TemplateID)); err != nil {
 		return err
+	}
+	if err := validateOptionalHTTPURL("website", s.Website); err != nil {
+		return err
+	}
+	if err := validateOptionalHTTPURL("map_url", s.MapURL); err != nil {
+		return err
+	}
+	if err := validateOptionalHTTPURL("booking_url", s.CTA.BookingURL); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateOptionalHTTPURL(field, raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
+		return errx.New("invalid_"+field, field+" must be a valid http or https URL", errx.ErrInvalid)
 	}
 	return nil
 }

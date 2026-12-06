@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +36,7 @@ func New(rootDir string) (*Store, error) {
 
 func (s *Store) resolvePath(workspaceID id.ID, key string) (string, error) {
 	clean := strings.TrimPrefix(strings.TrimSpace(key), "/")
-	if clean == "" || !strings.HasPrefix(clean, workspaceID.String()+"/") || strings.Contains(clean, "..") {
+	if _, err := domain.ValidateKey(workspaceID, clean); err != nil {
 		return "", errx.ErrForbidden
 	}
 	full := filepath.Join(s.root, filepath.FromSlash(clean))
@@ -85,7 +86,12 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	}
 
 	s.mu.RLock()
-	raw, err := os.ReadFile(full)
+	f, err := os.Open(full)
+	var raw []byte
+	if err == nil {
+		raw, err = io.ReadAll(io.LimitReader(f, domain.MaxBytes+1))
+		_ = f.Close()
+	}
 	s.mu.RUnlock()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -99,7 +105,7 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 
 	ct := domain.DetectImage(raw)
 	if ct == "" {
-		ct = "application/octet-stream"
+		return domain.Asset{}, errx.ErrNotFound
 	}
 
 	cleanKey := strings.TrimPrefix(strings.TrimSpace(key), "/")

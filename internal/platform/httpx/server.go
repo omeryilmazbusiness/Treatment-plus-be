@@ -47,19 +47,26 @@ func NewServer(opts Options) *Server {
 
 	r.Get("/healthz", handleHealthz)
 	r.Get("/readyz", handleReadyz(opts.Ready))
+	rewrite := func(w http.ResponseWriter, req *http.Request, target string) {
+		cloned := req.Clone(req.Context())
+		cloned.URL.Path = target
+		cloned.URL.RawPath = ""
+		if rctx := chi.RouteContext(cloned.Context()); rctx != nil {
+			rctx.Reset()
+		}
+		r.ServeHTTP(w, cloned)
+	}
+
 	r.Get("/workspace", func(w http.ResponseWriter, req *http.Request) {
-		req.URL.Path = "/v1/workspace"
-		r.ServeHTTP(w, req)
+		rewrite(w, req, "/v1/workspace")
 	})
 
 	r.Get("/p/{token}", func(w http.ResponseWriter, req *http.Request) {
-		req.URL.Path = "/v1/p/" + chi.URLParam(req, "token")
-		r.ServeHTTP(w, req)
+		rewrite(w, req, "/v1/p/"+chi.URLParam(req, "token"))
 	})
 
 	r.Post("/api/auth/google", func(w http.ResponseWriter, req *http.Request) {
-		req.URL.Path = "/v1/auth/google"
-		r.ServeHTTP(w, req)
+		rewrite(w, req, "/v1/auth/google")
 	})
 
 	r.Route("/v1", func(v1 chi.Router) {

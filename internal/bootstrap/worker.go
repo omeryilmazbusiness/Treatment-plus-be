@@ -45,7 +45,10 @@ func (w *Worker) Run() error {
 		case <-w.stop:
 			return nil
 		case <-t.C:
-			if err := w.Pool.Ping(context.Background()); err != nil {
+			pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := w.Pool.Ping(pingCtx)
+			cancel()
+			if err != nil {
 				w.Log.Warn("worker postgres ping", "error", err)
 			}
 		}

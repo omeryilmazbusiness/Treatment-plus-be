@@ -35,7 +35,7 @@ func (h *Handler) Register(r chi.Router) {
 		}
 		r.Get("/subscriptions/plans", h.listPlans)
 		r.Get("/subscriptions/addons", h.listAddons)
-		r.Get("/subscriptions/current", h.getCurrentSubscription)
+		r.Get("/subscriptions/current", h.forbidAdmin(h.getCurrentSubscription))
 		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.subscribe))
 		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.changeTier))
 		r.Post("/subscriptions/addons", h.forbidAdmin(h.purchaseAddon))

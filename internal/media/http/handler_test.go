@@ -100,4 +100,19 @@ func TestMediaUploadAndReject(t *testing.T) {
 	if badRec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d", badRec.Code)
 	}
+
+	// Non-media bucket prefixes (e.g. pdfs) must be rejected on GET and DELETE
+	pdfGet := httptest.NewRequest(http.MethodGet, "/v1/media/"+ws.String()+"/pdfs/"+id.New().String()+".pdf", nil)
+	pdfGetRec := httptest.NewRecorder()
+	r.ServeHTTP(pdfGetRec, pdfGet)
+	if pdfGetRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for pdfs prefix GET, got %d", pdfGetRec.Code)
+	}
+	pdfDel := httptest.NewRequest(http.MethodDelete, "/v1/media/"+ws.String()+"/pdfs/"+id.New().String()+".pdf", nil)
+	pdfDel.Header.Set("Authorization", "Bearer "+token)
+	pdfDelRec := httptest.NewRecorder()
+	r.ServeHTTP(pdfDelRec, pdfDel)
+	if pdfDelRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for pdfs prefix DELETE, got %d", pdfDelRec.Code)
+	}
 }

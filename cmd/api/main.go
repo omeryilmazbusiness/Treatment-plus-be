@@ -29,6 +29,7 @@ func main() {
 	}
 	defer api.Close()
 
+	errCh := make(chan error, 1)
 	go func() {
 		log.Info("http server listening",
 			"addr", cfg.HTTP.Addr,
@@ -36,20 +37,27 @@ func main() {
 			"version", cfg.App.Version,
 		)
 		if err := api.Server.HTTP.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("http server failed", "error", err)
-			os.Exit(1)
+			errCh <- err
 		}
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+
+	select {
+	case err := <-errCh:
+		log.Error("http server failed", "error", err)
+		api.Close()
+		os.Exit(1)
+	case <-stop:
+	}
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.HTTP.ShutdownTimeout)
 	defer shutdownCancel()
 	log.Info("shutting down")
 	if err := api.Server.HTTP.Shutdown(shutdownCtx); err != nil {
 		log.Error("graceful shutdown failed", "error", err)
+		api.Close()
 		os.Exit(1)
 	}
 }

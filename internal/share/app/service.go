@@ -75,6 +75,13 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 		scope = domain.ScopeFull
 	}
 
+	// Verify plan exists and belongs to this clinic before issuing a share link.
+	if s.plans != nil {
+		if _, err := s.plans.GetPlanForShare(ctx, clinicID, planID); err != nil {
+			return ShareResult{}, err
+		}
+	}
+
 	// Web presentation shares the unified per-document credit (charged when locking the plan);
 	// here we only verify active subscription and tier access for full web links.
 	if scope == domain.ScopeFull && s.webQuota != nil {
@@ -224,15 +231,13 @@ func (s *Service) GetUltimatePlan(ctx context.Context, rawToken string) (Ultimat
 		for _, id := range planData.BeforeAfterCaseIDs {
 			lookup[id] = struct{}{}
 		}
-		var filtered []SharedBeforeAfterCase
+		filtered := make([]SharedBeforeAfterCase, 0, len(planData.BeforeAfterCaseIDs))
 		for _, c := range clinicData.BeforeAfter {
 			if _, ok := lookup[c.ID]; ok {
 				filtered = append(filtered, c)
 			}
 		}
-		if len(filtered) > 0 {
-			selectedCases = filtered
-		}
+		selectedCases = filtered
 	}
 
 	var vizPlaylist *SharedVizPlaylist
@@ -277,6 +282,9 @@ func (s *Service) AcceptPlan(ctx context.Context, rawToken, signature, ip string
 	signature = strings.TrimSpace(signature)
 	if signature == "" {
 		return errx.New("signature_required", "patient signature or name is required", errx.ErrInvalid)
+	}
+	if len(signature) > 200 {
+		return errx.New("signature_too_long", "patient signature must be at most 200 characters", errx.ErrInvalid)
 	}
 	hash := domain.HashToken(rawToken)
 	return s.store.AcceptPlan(ctx, hash, signature, ip)

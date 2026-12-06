@@ -142,30 +142,43 @@ func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact, 
 }
 
 func (s *Service) UpdatePatient(ctx context.Context, wsID id.ID, patID id.ID, name, contact, country *string) (domain.Patient, error) {
-	current, err := s.GetPatient(ctx, wsID, patID)
+	if wsID.IsZero() || patID.IsZero() {
+		return domain.Patient{}, errx.New("invalid_id", "workspace and patient id required", errx.ErrInvalid)
+	}
+	rawPatient, err := s.patientStore.GetPatient(ctx, wsID, patID)
 	if err != nil {
 		return domain.Patient{}, err
+	}
+	encrypted := rawPatient.Contact
+	current := rawPatient
+	if s.encrypter != nil && current.Contact != "" {
+		dec, err := s.encrypter.Decrypt(current.Contact)
+		if err != nil {
+			s.logger().WarnContext(ctx, "failed to decrypt patient contact", "patient_id", current.ID, "error", err)
+		} else {
+			current.Contact = dec
+		}
 	}
 	if name != nil {
 		current.Name = strings.TrimSpace(*name)
 	}
 	if contact != nil {
 		current.Contact = strings.TrimSpace(*contact)
+		encrypted = current.Contact
+		if s.encrypter != nil && current.Contact != "" {
+			enc, err := s.encrypter.Encrypt(current.Contact)
+			if err != nil {
+				s.logger().ErrorContext(ctx, "failed to encrypt patient contact", "patient_id", current.ID, "error", err)
+				return domain.Patient{}, err
+			}
+			encrypted = enc
+		}
 	}
 	if country != nil {
 		current.Country = strings.TrimSpace(*country)
 	}
 	if err := current.Validate(); err != nil {
 		return domain.Patient{}, err
-	}
-	encrypted := current.Contact
-	if s.encrypter != nil && current.Contact != "" {
-		enc, err := s.encrypter.Encrypt(current.Contact)
-		if err != nil {
-			s.logger().ErrorContext(ctx, "failed to encrypt patient contact", "patient_id", current.ID, "error", err)
-			return domain.Patient{}, err
-		}
-		encrypted = enc
 	}
 	if err := s.patientStore.SavePatient(ctx, current, encrypted); err != nil {
 		return domain.Patient{}, err
@@ -256,10 +269,15 @@ func (s *Service) CreatePlan(ctx context.Context, wsID id.ID, input CreatePlanIn
 	}
 
 	planKind := domain.KindClassic
-	if input.Kind == string(domain.KindUltimate) {
+	switch strings.ToLower(strings.TrimSpace(input.Kind)) {
+	case "", string(domain.KindClassic):
+		planKind = domain.KindClassic
+	case string(domain.KindUltimate):
 		planKind = domain.KindUltimate
-	} else if input.Kind == string(domain.KindBoth) {
+	case string(domain.KindBoth):
 		planKind = domain.KindBoth
+	default:
+		return domain.Plan{}, errx.New("invalid_plan_kind", "plan kind must be classic, ultimate, or both", errx.ErrInvalid)
 	}
 
 	p := domain.Plan{
@@ -429,9 +447,10 @@ func (s *Service) PutVisits(ctx context.Context, wsID id.ID, planID id.ID, visit
 		var vID id.ID
 		if v.ID != nil && *v.ID != "" {
 			parsed, err := id.Parse(*v.ID)
-			if err == nil {
-				vID = parsed
+			if err != nil {
+				return domain.Plan{}, errx.New("invalid_visit_id", "invalid visit id", errx.ErrInvalid)
 			}
+			vID = parsed
 		}
 		if vID.IsZero() {
 			vID = id.New()
@@ -818,6 +837,9 @@ func (s *Service) MarkWebQuotaCharged(ctx context.Context, wsID id.ID, planID id
 }
 
 func (s *Service) ReopenDraft(ctx context.Context, wsID id.ID, planID id.ID) (domain.Plan, error) {
+	if wsID.IsZero() || planID.IsZero() {
+		return domain.Plan{}, errx.New("invalid_id", "workspace and plan id required", errx.ErrInvalid)
+	}
 	if err := s.planStore.ReopenDraft(ctx, wsID, planID); err != nil {
 		return domain.Plan{}, err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/app"
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
@@ -30,6 +31,9 @@ func New() *Store {
 }
 
 func (s *Store) GetVisible(ctx context.Context, workspaceID id.ID) (domain.Workspace, error) {
+	if cid := ctxkey.ClinicID(ctx); cid != "" && cid != workspaceID.String() {
+		return domain.Workspace{}, errx.ErrNotFound
+	}
 	acc, err := s.FindByWorkspaceID(ctx, workspaceID)
 	if err != nil {
 		return domain.Workspace{}, err
@@ -156,10 +160,11 @@ func (t *writeTx) MarkReused(_ context.Context, sessionID id.ID, at time.Time) e
 	if !ok {
 		return errx.ErrNotFound
 	}
-	if sess.ReusedAt == nil {
-		sess.ReusedAt = &at
-		t.store.sessions[sessionID] = sess
+	if sess.ReusedAt != nil || sess.RevokedAt != nil {
+		return domain.ErrRefreshReused
 	}
+	sess.ReusedAt = &at
+	t.store.sessions[sessionID] = sess
 	return nil
 }
 

@@ -22,6 +22,19 @@ func TestArgon2idRoundTrip(t *testing.T) {
 	if err := h.Verify(encoded, "wrong-password"); err != errx.ErrUnauthenticated {
 		t.Fatalf("got %v", err)
 	}
+	malformed := []string{
+		"$argon2id$v=19$m=65536,t=3,p=2$AAAA$",       // empty digest must not bypass auth
+		"$argon2id$v=19$m=65536,t=3,p=2$$AAAA",       // empty salt
+		"$argon2id$v=19$m=65536,t=0,p=2$AAAA$AAAA",   // zero timeCost must not panic
+		"$argon2id$v=19$m=65536,t=3,p=0$AAAA$AAAA",   // zero threads must not panic
+		"$argon2id$v=19$m=0,t=3,p=2$AAAA$AAAA",       // zero memory
+		"$argon2id$v=99$m=65536,t=3,p=2$AAAA$AAAA",   // invalid version
+	}
+	for _, bad := range malformed {
+		if err := h.Verify(bad, "any-password"); err != errx.ErrUnauthenticated {
+			t.Fatalf("expected ErrUnauthenticated for %q, got %v", bad, err)
+		}
+	}
 }
 
 func TestJWTIssueAndParse(t *testing.T) {

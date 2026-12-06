@@ -66,11 +66,16 @@ func (v *GoogleVerifier) Verify(ctx context.Context, credential string) (GoogleC
 		return GoogleClaims{}, errx.New("google_email_unverified", "Google account email is not verified", errx.ErrUnauthenticated)
 	}
 
+	subject := strings.TrimSpace(payload.Subject)
+	if subject == "" {
+		return GoogleClaims{}, errx.New("invalid_google_token", "Google account subject is missing", errx.ErrUnauthenticated)
+	}
+
 	name, _ := payload.Claims["name"].(string)
 	picture, _ := payload.Claims["picture"].(string)
 
 	return GoogleClaims{
-		Subject:       strings.TrimSpace(payload.Subject),
+		Subject:       subject,
 		Email:         email,
 		EmailVerified: emailVerified,
 		Name:          strings.TrimSpace(name),

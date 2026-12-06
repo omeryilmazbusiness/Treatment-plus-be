@@ -112,7 +112,7 @@ func TestSharePG_LifecycleIDORAndTelemetry(t *testing.T) {
 	shareStore := sharepg.New(pool)
 
 	// 1. Create share link for Clinic A
-	rawToken := "sample-raw-token-1234567890-test"
+	rawToken := "sample-raw-token-" + suffix
 	tokenHash := sharedomain.HashToken(rawToken)
 	now := time.Now().UTC()
 	linkID := id.New()

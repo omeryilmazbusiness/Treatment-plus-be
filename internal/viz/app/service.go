@@ -32,12 +32,17 @@ func (s *Service) Recipes() []domain.Recipe {
 }
 
 func (s *Service) Demo(codeRaw, locale, teethCSV, itemsRaw string) (domain.Playlist, error) {
+	const maxDemoClips = 50
 	if locale == "" {
 		locale = "tr"
 	}
 	out := domain.Playlist{PlanID: "demo", Locale: locale}
 	if strings.TrimSpace(itemsRaw) != "" {
-		for _, part := range splitCSV(itemsRaw) {
+		parts := splitCSV(itemsRaw)
+		if len(parts) > maxDemoClips {
+			return domain.Playlist{}, errx.New("too_many_clips", "too many animation clips requested", errx.ErrInvalid)
+		}
+		for _, part := range parts {
 			codeStr, teethStr, _ := strings.Cut(part, ":")
 			c, err := domain.ParseCode(codeStr)
 			if err != nil {
@@ -58,8 +63,12 @@ func (s *Service) Demo(codeRaw, locale, teethCSV, itemsRaw string) (domain.Playl
 	} else {
 		codes := domain.AllCodes()
 		if strings.TrimSpace(codeRaw) != "" {
+			parts := splitCSV(codeRaw)
+			if len(parts) > maxDemoClips {
+				return domain.Playlist{}, errx.New("too_many_clips", "too many animation clips requested", errx.ErrInvalid)
+			}
 			var parsed []domain.Code
-			for _, part := range splitCSV(codeRaw) {
+			for _, part := range parts {
 				c, err := domain.ParseCode(part)
 				if err != nil {
 					return domain.Playlist{}, err

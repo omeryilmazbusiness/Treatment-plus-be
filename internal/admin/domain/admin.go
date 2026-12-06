@@ -226,11 +226,11 @@ type UserFilter struct {
 }
 
 var (
-	userRoles           = map[string]bool{"clinic": true, "admin": true}
+	userRoles           = map[string]bool{"clinic": true, "personal": true, "admin": true}
 	userSorts           = map[string]bool{"created_at": true, "email": true, "name": true, "documents": true, "used": true}
 	accountSet          = map[string]bool{"active": true, "disabled": true}
 	complaintCategories = map[string]bool{"complaint": true, "bug": true, "suggestion": true, "billing": true, "general": true}
-	complaintStatuses   = map[string]bool{"open": true, "in_progress": true, "resolved": true}
+	complaintStatuses   = map[string]bool{"open": true, "in_progress": true, "resolved": true, "closed": true}
 )
 
 func ClampPage(limit, offset int) (int, int) {
@@ -289,7 +289,7 @@ func ParseComplaintCategory(v string) (string, error) {
 func ParseComplaintStatus(v string) (string, error) {
 	s := strings.ToLower(strings.TrimSpace(v))
 	if !complaintStatuses[s] {
-		return "", errx.New("invalid_status", "status must be open, in_progress or resolved", errx.ErrInvalid)
+		return "", errx.New("invalid_status", "status must be open, in_progress, resolved or closed", errx.ErrInvalid)
 	}
 	return s, nil
 }

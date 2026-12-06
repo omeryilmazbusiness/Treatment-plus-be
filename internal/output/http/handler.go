@@ -58,13 +58,14 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	doc, err := h.svc.Generate(r.Context(), wsID, planID)
-	if err != nil {
-		doc, err = h.svc.Get(r.Context(), wsID, planID)
-	}
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
+	doc, genErr := h.svc.Generate(r.Context(), wsID, planID)
+	if genErr != nil {
+		var getErr error
+		doc, getErr = h.svc.Get(r.Context(), wsID, planID)
+		if getErr != nil {
+			httpx.WriteError(w, genErr)
+			return
+		}
 	}
 	disposition := "inline"
 	if r.URL.Query().Get("download") == "1" || r.URL.Query().Get("attachment") == "1" {
@@ -73,6 +74,7 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", doc.ContentType)
 	w.Header().Set("Content-Disposition", disposition+`; filename="treatment-plan.pdf"`)
 	w.Header().Set("Content-Length", strconv.Itoa(len(doc.Bytes)))
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(doc.Bytes)
 }

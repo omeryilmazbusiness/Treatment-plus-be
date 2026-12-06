@@ -228,6 +228,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		return AuthResult{}, fmt.Errorf("identity register: new session: %w", err)
 	}
 
+	if err := validateClinicProfile(role, in.Clinic); err != nil {
+		return AuthResult{}, err
+	}
+
 	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
 		if err := tx.CreateAccount(ctx, account); err != nil {
 			return fmt.Errorf("identity register: create account: %w", err)
@@ -296,26 +300,34 @@ func (s *Service) AcceptTerms(ctx context.Context, in AcceptTermsInput) (domain.
 	return s.termsStatusFor(ctx, account.User.ID)
 }
 
+func validateClinicProfile(role domain.Role, in ClinicProfile) error {
+	if role != domain.RoleClinic {
+		return nil
+	}
+	if strings.TrimSpace(in.Slogan) == "" {
+		return errx.New("clinic_slogan_required", "clinic slogan is required for the PDF cover", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(in.Phone) == "" {
+		return errx.New("clinic_phone_required", "clinic phone is required for the PDF contact page", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(in.Email) == "" {
+		return errx.New("clinic_email_required", "clinic email is required for the PDF contact page", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(in.Address) == "" {
+		return errx.New("clinic_address_required", "clinic address is required for the PDF contact page", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(in.Hours) == "" {
+		return errx.New("clinic_hours_required", "clinic hours are required for the PDF contact page", errx.ErrInvalid)
+	}
+	if strings.TrimSpace(in.SignerName) == "" {
+		return errx.New("clinic_signer_required", "welcome letter signer is required", errx.ErrInvalid)
+	}
+	return nil
+}
+
 func (s *Service) provisionProfile(ctx context.Context, workspaceID id.ID, name string, role domain.Role, in ClinicProfile) error {
-	if role == domain.RoleClinic {
-		if strings.TrimSpace(in.Slogan) == "" {
-			return errx.New("clinic_slogan_required", "clinic slogan is required for the PDF cover", errx.ErrInvalid)
-		}
-		if strings.TrimSpace(in.Phone) == "" {
-			return errx.New("clinic_phone_required", "clinic phone is required for the PDF contact page", errx.ErrInvalid)
-		}
-		if strings.TrimSpace(in.Email) == "" {
-			return errx.New("clinic_email_required", "clinic email is required for the PDF contact page", errx.ErrInvalid)
-		}
-		if strings.TrimSpace(in.Address) == "" {
-			return errx.New("clinic_address_required", "clinic address is required for the PDF contact page", errx.ErrInvalid)
-		}
-		if strings.TrimSpace(in.Hours) == "" {
-			return errx.New("clinic_hours_required", "clinic hours are required for the PDF contact page", errx.ErrInvalid)
-		}
-		if strings.TrimSpace(in.SignerName) == "" {
-			return errx.New("clinic_signer_required", "welcome letter signer is required", errx.ErrInvalid)
-		}
+	if err := validateClinicProfile(role, in); err != nil {
+		return err
 	}
 	if s.profiles == nil {
 		return nil
@@ -392,6 +404,12 @@ func (s *Service) GoogleAuth(ctx context.Context, in GoogleAuthInput) (AuthResul
 	now := s.clock.Now()
 	account, err := s.lookup.FindByEmail(ctx, email)
 	if err == nil {
+		if account.Role == domain.RoleAdmin {
+			return AuthResult{}, errx.New("google_auth_forbidden", "admin accounts must sign in with password", errx.ErrForbidden)
+		}
+		if account.User.GoogleSub != "" && claims.Subject != "" && account.User.GoogleSub != claims.Subject {
+			return AuthResult{}, errx.New("google_sub_mismatch", "account is already linked to a different Google account", errx.ErrUnauthenticated)
+		}
 		if err := s.ensureNotDisabled(ctx, account.User.ID); err != nil {
 			return AuthResult{}, err
 		}
@@ -591,18 +609,31 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, e
 	if err != nil {
 		return AuthResult{}, err
 	}
+	var reusedRace bool
 	err = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
 		if err := tx.MarkReused(ctx, sess.ID, now); err != nil {
+			if errors.Is(err, domain.ErrRefreshReused) {
+				reusedRace = true
+			}
 			return err
 		}
 		return tx.SaveSession(ctx, next)
 	})
 	if err != nil {
+		if reusedRace {
+			_ = s.tx.WithinTx(ctx, func(ctx context.Context, tx WriteTx) error {
+				return tx.RevokeFamily(ctx, sess.FamilyID, now)
+			})
+			return AuthResult{}, errx.ErrUnauthenticated
+		}
 		return AuthResult{}, err
 	}
 
 	account, err := s.lookup.FindByWorkspaceID(ctx, sess.ClinicID)
 	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return AuthResult{}, errx.ErrUnauthenticated
+		}
 		return AuthResult{}, err
 	}
 	termsStatus, err := s.termsStatusFor(ctx, account.User.ID)

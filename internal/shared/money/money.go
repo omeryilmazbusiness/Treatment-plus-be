@@ -3,6 +3,7 @@ package money
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -22,18 +23,20 @@ type Money struct {
 }
 
 func New(amount int64, currency Currency) (Money, error) {
-	if !ValidCurrency(currency) {
+	norm := Currency(strings.ToUpper(strings.TrimSpace(string(currency))))
+	if !ValidCurrency(norm) {
 		return Money{}, fmt.Errorf("money: unsupported currency %q", currency)
 	}
-	return Money{Amount: amount, Currency: currency}, nil
+	return Money{Amount: amount, Currency: norm}, nil
 }
 
 func Zero(currency Currency) Money {
-	return Money{Amount: 0, Currency: currency}
+	norm := Currency(strings.ToUpper(strings.TrimSpace(string(currency))))
+	return Money{Amount: 0, Currency: norm}
 }
 
 func ValidCurrency(c Currency) bool {
-	switch Currency(strings.ToUpper(string(c))) {
+	switch Currency(strings.ToUpper(strings.TrimSpace(string(c)))) {
 	case TRY, EUR, USD:
 		return true
 	default:
@@ -45,12 +48,20 @@ func (m Money) Add(other Money) (Money, error) {
 	if m.Currency != other.Currency {
 		return Money{}, fmt.Errorf("money: currency mismatch %s vs %s", m.Currency, other.Currency)
 	}
+	if (other.Amount > 0 && m.Amount > math.MaxInt64-other.Amount) ||
+		(other.Amount < 0 && m.Amount < math.MinInt64-other.Amount) {
+		return Money{}, fmt.Errorf("money: integer overflow on add")
+	}
 	return Money{Amount: m.Amount + other.Amount, Currency: m.Currency}, nil
 }
 
 func (m Money) Sub(other Money) (Money, error) {
 	if m.Currency != other.Currency {
 		return Money{}, fmt.Errorf("money: currency mismatch %s vs %s", m.Currency, other.Currency)
+	}
+	if (other.Amount < 0 && m.Amount > math.MaxInt64+other.Amount) ||
+		(other.Amount > 0 && m.Amount < math.MinInt64+other.Amount) {
+		return Money{}, fmt.Errorf("money: integer overflow on sub")
 	}
 	return Money{Amount: m.Amount - other.Amount, Currency: m.Currency}, nil
 }

@@ -208,10 +208,18 @@ func (t *writeTx) SaveSession(ctx context.Context, session domain.Session) error
 }
 
 func (t *writeTx) MarkReused(ctx context.Context, sessionID id.ID, at time.Time) error {
-	return mapWrite(t.q.IdentityMarkSessionReused(ctx, dbgen.IdentityMarkSessionReusedParams{
-		ID:       toUUID(sessionID),
-		ReusedAt: toTimestamptz(at),
-	}))
+	tag, err := t.tx.Exec(ctx, `
+		UPDATE tp_sessions
+		SET reused_at = $2
+		WHERE id = $1 AND reused_at IS NULL AND revoked_at IS NULL
+	`, toUUID(sessionID), toTimestamptz(at))
+	if err != nil {
+		return mapWrite(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrRefreshReused
+	}
+	return nil
 }
 
 func (t *writeTx) RevokeFamily(ctx context.Context, familyID id.ID, at time.Time) error {

@@ -2,6 +2,7 @@ package mem
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/media/domain"
@@ -25,14 +26,22 @@ func denyRead(ctx context.Context, wsID id.ID) bool {
 }
 
 func (s *Store) SaveAsset(ctx context.Context, asset domain.Asset) error {
+	if err := asset.Validate(); err != nil {
+		return err
+	}
 	if denyRead(ctx, asset.WorkspaceID) {
+		return errx.ErrForbidden
+	}
+	cleanKey := strings.TrimPrefix(strings.TrimSpace(asset.Key), "/")
+	if _, err := domain.ValidateKey(asset.WorkspaceID, cleanKey); err != nil {
 		return errx.ErrForbidden
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp := asset
+	cp.Key = cleanKey
 	cp.Bytes = append([]byte(nil), asset.Bytes...)
-	s.data[asset.WorkspaceID.String()+"|"+asset.Key] = cp
+	s.data[asset.WorkspaceID.String()+"|"+cleanKey] = cp
 	return nil
 }
 
@@ -40,9 +49,13 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	if denyRead(ctx, workspaceID) {
 		return domain.Asset{}, errx.ErrNotFound
 	}
+	cleanKey := strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if _, err := domain.ValidateKey(workspaceID, cleanKey); err != nil {
+		return domain.Asset{}, errx.ErrNotFound
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	a, ok := s.data[workspaceID.String()+"|"+key]
+	a, ok := s.data[workspaceID.String()+"|"+cleanKey]
 	if !ok {
 		return domain.Asset{}, errx.ErrNotFound
 	}
@@ -54,8 +67,12 @@ func (s *Store) DeleteAsset(ctx context.Context, workspaceID id.ID, key string) 
 	if denyRead(ctx, workspaceID) {
 		return errx.ErrForbidden
 	}
+	cleanKey := strings.TrimPrefix(strings.TrimSpace(key), "/")
+	if _, err := domain.ValidateKey(workspaceID, cleanKey); err != nil {
+		return errx.ErrForbidden
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.data, workspaceID.String()+"|"+key)
+	delete(s.data, workspaceID.String()+"|"+cleanKey)
 	return nil
 }

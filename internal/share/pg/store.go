@@ -54,11 +54,13 @@ func (s *Store) CreateLink(ctx context.Context, link domain.Link) error {
 
 		// Only full web-presentation links transition plan status from 'ready' to 'sent'.
 		if link.AllowsFullPlan() {
-			_, _ = tx.Exec(ctx, `
+			if _, err := tx.Exec(ctx, `
 				UPDATE tp_plans
 				SET status = 'sent', updated_at = now()
 				WHERE workspace_id = $1 AND id = $2 AND status = 'ready'
-			`, toUUID(link.ClinicID), toUUID(link.PlanID))
+			`, toUUID(link.ClinicID), toUUID(link.PlanID)); err != nil {
+				return err
+			}
 		}
 
 		return nil
@@ -261,9 +263,12 @@ func (s *Store) ResolveToken(ctx context.Context, tokenHash []byte) (domain.Link
 }
 
 func (s *Store) RecordEvent(ctx context.Context, tokenHash []byte, eventID id.ID, kind domain.EventKind, metadata map[string]any) error {
-	metaJSON, _ := json.Marshal(metadata)
+	metaJSON, err := json.Marshal(metadata)
+	if err != nil {
+		return errx.New("invalid_metadata", "event metadata must be valid JSON", errx.ErrInvalid)
+	}
 	var ok bool
-	err := s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		SELECT share_record_event($1, $2, $3, $4)
 	`, tokenHash, toUUID(eventID), string(kind), metaJSON).Scan(&ok)
 	if err != nil {

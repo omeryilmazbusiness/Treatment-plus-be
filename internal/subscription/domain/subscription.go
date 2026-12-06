@@ -179,6 +179,9 @@ func (s ClinicSubscription) RollUsage(now time.Time) (ClinicSubscription, bool) 
 	for !now.Before(start.AddDate(0, 1, 0)) {
 		start = start.AddDate(0, 1, 0)
 	}
+	if !start.After(s.UsagePeriodStart) {
+		return s, false
+	}
 	s.UsagePeriodStart = start
 	s.PlansCreatedCount = 0
 	s.WebPresentationsCreatedCount = 0

@@ -166,7 +166,7 @@ func (d *doc) pageHighlights() {
 	}
 	stats := validStats
 	if len(stats) == 0 {
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			stats = []domain.Stat{
 				{Value: "15+", Label: "Years of Experience"},
 				{Value: "99.4%", Label: "Patient Satisfaction"},
@@ -228,7 +228,7 @@ func (d *doc) pageDoctor() {
 	d.pdf.CellFormat(178, 7, strings.TrimSpace(doc.Title+"  "+doc.Subtitle), "", 0, "C", false, 0, "")
 	bio := strings.TrimSpace(doc.Bio)
 	if bio == "" || bio == "—" || bio == "-" {
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			bio = "Our lead clinician specializes in aesthetic dentistry, implantology, and advanced smile design, dedicated to providing gentle and personalized treatment."
 		} else {
 			bio = "Kliniğimizin sorumlu hekimi estetik diş hekimliği, implantoloji ve dijital gülüş tasarımı alanlarında uzmanlaşmış olup, hasta konforunu ve klinik mükemmeliyeti esas almaktadır."
@@ -500,7 +500,7 @@ func (d *doc) pageGrandTotal() {
 		d.font("B", 9)
 		d.setText(d.theme.Ink)
 		d.pdf.SetXY(x+139, rowY)
-		d.pdf.CellFormat(36, 5.5, formatMoney(vSub, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(36, 5.5, formatMoney(vSub, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 
 		if note := strings.TrimSpace(v.HealingNote); note != "" {
 			d.font("", 7.5)
@@ -526,7 +526,7 @@ func (d *doc) pageGrandTotal() {
 	d.setText(d.theme.Ink)
 	d.pdf.SetXY(x+76, totalsY)
 	d.pdf.CellFormat(66, 6, d.copy.Subtotal, "", 0, "L", false, 0, "")
-	d.pdf.CellFormat(36, 6, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+	d.pdf.CellFormat(36, 6, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 	totalsY += 7
 
 	if len(d.snap.Discounts) > 0 {
@@ -543,7 +543,7 @@ func (d *doc) pageGrandTotal() {
 			}
 			d.pdf.SetXY(x+76, totalsY)
 			d.pdf.CellFormat(66, 5.5, label, "", 0, "L", false, 0, "")
-			d.pdf.CellFormat(36, 5.5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+			d.pdf.CellFormat(36, 5.5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 			totalsY += 6
 		}
 	} else if d.snap.Totals.Discount > 0 {
@@ -551,7 +551,7 @@ func (d *doc) pageGrandTotal() {
 		d.setText(domain.RGB{R: 16, G: 120, B: 75})
 		d.pdf.SetXY(x+76, totalsY)
 		d.pdf.CellFormat(66, 5.5, d.copy.Discount, "", 0, "L", false, 0, "")
-		d.pdf.CellFormat(36, 5.5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(36, 5.5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 		totalsY += 6.5
 	}
 
@@ -561,7 +561,7 @@ func (d *doc) pageGrandTotal() {
 	d.setText(domain.RGB{R: 250, G: 248, B: 242})
 	d.pdf.SetXY(x+78, totalsY+2)
 	d.pdf.CellFormat(62, 6, d.copy.Grand, "", 0, "L", false, 0, "")
-	d.pdf.CellFormat(34, 6, formatMoney(d.snap.Totals.Grand, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+	d.pdf.CellFormat(34, 6, formatMoney(d.snap.Totals.Grand, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 
 	d.footer()
 }
@@ -666,7 +666,7 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 
 		d.pdf.SetXY(x+80, totalsY)
 		d.pdf.CellFormat(66, 5, d.copy.Subtotal, "", 0, "L", false, 0, "")
-		d.pdf.CellFormat(32, 5, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(32, 5, formatMoney(d.snap.Totals.Subtotal, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 		totalsY += 5.5
 
 		if len(d.snap.Discounts) > 0 {
@@ -678,14 +678,14 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 				}
 				d.pdf.SetXY(x+80, totalsY)
 				d.pdf.CellFormat(66, 5, label, "", 0, "L", false, 0, "")
-				d.pdf.CellFormat(32, 5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+				d.pdf.CellFormat(32, 5, "- "+formatMoney(disc.Amount, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 				totalsY += 5.2
 			}
 		} else if d.snap.Totals.Discount > 0 {
 			d.setText(domain.RGB{R: 16, G: 120, B: 75})
 			d.pdf.SetXY(x+80, totalsY)
 			d.pdf.CellFormat(66, 5, d.copy.Discount, "", 0, "L", false, 0, "")
-			d.pdf.CellFormat(32, 5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+			d.pdf.CellFormat(32, 5, "- "+formatMoney(d.snap.Totals.Discount, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 			totalsY += 5.5
 		}
 
@@ -694,7 +694,7 @@ func (d *doc) itemTable(x, y float64, items []domain.Item, pageIndex int, isFina
 		d.rect(x+80, totalsY, 98, 7.5, d.theme.Soft)
 		d.pdf.SetXY(x+82, totalsY+1)
 		d.pdf.CellFormat(64, 5.5, d.copy.Grand, "", 0, "L", false, 0, "")
-		d.pdf.CellFormat(30, 5.5, formatMoney(d.snap.Totals.Grand, d.snap.Currency, d.snap.Locale), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(30, 5.5, formatMoney(d.snap.Totals.Grand, d.snap.Currency, d.locale), "", 0, "R", false, 0, "")
 	}
 }
 
@@ -754,7 +754,7 @@ func (d *doc) pageResult() {
 		d.font("B", 16)
 		d.setText(d.theme.Primary)
 		d.pdf.SetXY(26, 52)
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			d.pdf.CellFormat(160, 8, "Personalized Digital Smile Design", "", 0, "L", false, 0, "")
 			d.font("", 11)
 			d.setText(d.theme.Muted)
@@ -780,7 +780,7 @@ func (d *doc) pageResult() {
 			{"Doğal Doku & Renk", "Doğal diş minesinin ışık yansımasını taklit eden estetik seramik restorasyonlar."},
 			{"Fonksiyonel Uyum", "Konforlu çiğneme, dengeli çene kapanışı ve uzun ömürlü stabilite."},
 		}
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			cards = []struct {
 				t string
 				d string
@@ -809,7 +809,7 @@ func (d *doc) pageResult() {
 		d.setText(d.theme.Primary)
 		d.pdf.SetXY(26, 248)
 		footerMsg := "Kliniğimiz, planlanan tedavi aşamalarında bu hedeflenen gülüş mimarisini eksiksiz uygulamayı taahhüt eder."
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			footerMsg = "Our clinical team is committed to realizing this targeted smile design across each sequenced visit."
 		}
 		d.pdf.CellFormat(158, 6, footerMsg, "", 0, "C", false, 0, "")
@@ -834,7 +834,7 @@ func (d *doc) pageLab() {
 	}
 	stats := validLabStats
 	if len(stats) == 0 {
-		if useEnglishCopy(d.snap.Locale) {
+		if useEnglishCopy(d.locale) {
 			stats = []domain.Stat{
 				{Value: "Micron", Label: "CAD/CAM Precision"},
 				{Value: "Class A+", Label: "Biocompatible Zirconia"},
@@ -888,7 +888,7 @@ func (d *doc) pageHotel() {
 	d.multi(16, 42, 178, 6.5, "", 12, d.theme.Ink, text)
 
 	var stats []domain.Stat
-	if useEnglishCopy(d.snap.Locale) {
+	if useEnglishCopy(d.locale) {
 		stats = []domain.Stat{
 			{Value: "VIP", Label: "Airport & Clinic Transfers"},
 			{Value: "4 & 5 Star", Label: "Partner Luxury Hotels"},
