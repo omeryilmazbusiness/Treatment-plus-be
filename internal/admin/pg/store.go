@@ -120,8 +120,7 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 
 	err = s.pool.QueryRow(ctx, `
 		SELECT
-			count(*) FILTER (WHERE cs.plan_id IS NULL OR cs.plan_id = 'free_zero'),
-			count(*) FILTER (WHERE cs.plan_id = 'free_trial'),
+			count(*) FILTER (WHERE cs.plan_id IS NULL OR cs.plan_id IN ('free_trial', 'free_zero')),
 			count(*) FILTER (WHERE cs.plan_id IS NOT NULL AND cs.plan_id NOT IN ('free_trial', 'free_zero')
 				AND cs.status IN ('active', 'trialing') AND cs.current_period_end > $1),
 			count(*) FILTER (WHERE cs.plan_id IS NOT NULL AND cs.plan_id NOT IN ('free_trial', 'free_zero')
@@ -129,7 +128,7 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 		FROM tp_memberships m
 		LEFT JOIN tp_clinic_subscriptions cs ON cs.workspace_id = m.workspace_id
 		WHERE m.role <> 'admin'
-	`, now).Scan(&o.NoSubscription, &o.TrialUsers, &o.PaidUsers, &o.ExpiredSubscription)
+	`, now).Scan(&o.FreeUsers, &o.PaidUsers, &o.ExpiredSubscription)
 	if err != nil {
 		return o, err
 	}
@@ -154,7 +153,58 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 		}
 		o.PlanBreakdown = append(o.PlanBreakdown, pc)
 	}
-	return o, rows.Err()
+	if err := rows.Err(); err != nil {
+		return o, err
+	}
+
+	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_complaints WHERE status = 'open'`).Scan(&o.OpenComplaints)
+	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_patients`).Scan(&o.PatientsTotal)
+
+	activityRows, err := s.pool.Query(ctx, `
+		WITH days AS (
+			SELECT generate_series(
+				date_trunc('day', $1::timestamptz AT TIME ZONE 'UTC') - interval '29 days',
+				date_trunc('day', $1::timestamptz AT TIME ZONE 'UTC'),
+				interval '1 day'
+			)::date AS day
+		),
+		users_by_day AS (
+			SELECT (u.created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS cnt
+			FROM tp_users u
+			JOIN tp_memberships m ON m.user_id = u.id
+			WHERE m.role <> 'admin'
+			  AND u.created_at >= (date_trunc('day', $1::timestamptz AT TIME ZONE 'UTC') - interval '29 days') AT TIME ZONE 'UTC'
+			GROUP BY 1
+		),
+		docs_by_day AS (
+			SELECT (p.created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS cnt
+			FROM tp_plans p
+			WHERE p.created_at >= (date_trunc('day', $1::timestamptz AT TIME ZONE 'UTC') - interval '29 days') AT TIME ZONE 'UTC'
+			GROUP BY 1
+		)
+		SELECT to_char(d.day, 'YYYY-MM-DD'), COALESCE(u.cnt, 0), COALESCE(p.cnt, 0)
+		FROM days d
+		LEFT JOIN users_by_day u ON u.day = d.day
+		LEFT JOIN docs_by_day p ON p.day = d.day
+		ORDER BY d.day ASC
+	`, now)
+	if err != nil {
+		return o, err
+	}
+	defer activityRows.Close()
+	o.DailyActivity = []domain.DailyMetric{}
+	for activityRows.Next() {
+		var dm domain.DailyMetric
+		if err := activityRows.Scan(&dm.Date, &dm.NewUsers, &dm.Documents); err != nil {
+			return o, err
+		}
+		o.DailyActivity = append(o.DailyActivity, dm)
+	}
+	if err := activityRows.Err(); err != nil {
+		return o, err
+	}
+
+	return o, nil
 }
 
 // ---------------------------------------------------------------- users
@@ -371,7 +421,7 @@ func (s *Store) GetUser(ctx context.Context, userID id.ID, now time.Time) (domai
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return d, err
 	}
-	docs, _, err := s.ListDocuments(ctx, domain.DocumentFilter{UserID: &userID, Limit: 20})
+	docs, err := s.listUserRecentDocuments(ctx, userID, 20)
 	if err != nil {
 		return d, err
 	}
@@ -673,40 +723,18 @@ func (s *Store) SaveSubscription(ctx context.Context, sub subdomain.ClinicSubscr
 
 // ---------------------------------------------------------------- documents
 
-func (s *Store) ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]domain.Document, int, error) {
-	var w where
-	if f.UserID != nil {
-		w.add("w.owner_user_id = ?", toUUID(*f.UserID))
-	}
-	if f.Query != "" {
-		w.add("(p.title ILIKE ? OR w.name ILIKE ? OR u.email::text ILIKE ?)", likePattern(f.Query))
-	}
-	if f.Status == "draft" {
-		w.add("p.status = ?", "draft")
-	} else if f.Status == "ready" {
-		w.add("p.status <> ?", "draft")
-	} else if f.Status != "" {
-		w.add("p.status = ?", f.Status)
-	}
-	if f.Kind != "" {
-		w.add("p.kind = ?", f.Kind)
-	}
-	from := ` FROM tp_plans p
-		JOIN tp_clinics w ON w.id = p.workspace_id
-		JOIN tp_users u ON u.id = w.owner_user_id` + w.sql()
-
-	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+from, w.args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	args := append([]any{}, w.args...)
-	args = append(args, f.Limit, f.Offset)
+func (s *Store) listUserRecentDocuments(ctx context.Context, userID id.ID, limit int) ([]domain.Document, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.id, p.workspace_id, u.email::text, w.name, p.title, p.kind, p.status, p.currency,
-		       p.totals_grand, p.created_at, p.updated_at`+from+
-		fmt.Sprintf(" ORDER BY p.created_at DESC, p.id DESC LIMIT $%d OFFSET $%d", len(w.args)+1, len(w.args)+2), args...)
+		       p.totals_grand, p.created_at, p.updated_at
+		FROM tp_plans p
+		JOIN tp_clinics w ON w.id = p.workspace_id
+		JOIN tp_users u ON u.id = w.owner_user_id
+		WHERE w.owner_user_id = $1
+		ORDER BY p.created_at DESC, p.id DESC
+		LIMIT $2`, toUUID(userID), limit)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rows.Close()
 	var out []domain.Document
@@ -717,12 +745,12 @@ func (s *Store) ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]d
 		)
 		if err := rows.Scan(&pID, &ws, &d.OwnerEmail, &d.WorkspaceName, &d.Title, &d.Kind, &d.Status, &d.Currency,
 			&d.TotalsGrand, &d.CreatedAt, &d.UpdatedAt); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		d.ID, d.WorkspaceID = fromUUID(pID), fromUUID(ws)
 		out = append(out, d)
 	}
-	return out, total, rows.Err()
+	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------- admin accounts
@@ -730,8 +758,8 @@ func (s *Store) ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]d
 func (s *Store) CreateAdmin(ctx context.Context, a app.NewAdmin) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO tp_users (id, email, password_hash, is_root_admin) VALUES ($1, $2, $3, $4)
-		`, toUUID(a.UserID), a.Email, a.PasswordHash, a.Root); err != nil {
+			INSERT INTO tp_users (id, email, full_name, password_hash, is_root_admin) VALUES ($1, $2, $3, $4, $5)
+		`, toUUID(a.UserID), a.Email, a.Name, a.PasswordHash, a.Root); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
@@ -824,4 +852,142 @@ func (s *Store) ListAudit(ctx context.Context, limit, offset int) ([]domain.Audi
 		out = append(out, e)
 	}
 	return out, total, rows.Err()
+}
+
+// ---------------------------------------------------------------- complaints
+
+const complaintSelect = `
+	SELECT c.id, c.user_id, c.workspace_id, u.email::text, COALESCE(NULLIF(u.full_name, ''), w.name), w.name,
+	       c.category, c.subject, c.message, c.status, c.admin_note, c.resolved_at, c.created_at, c.updated_at
+	FROM tp_complaints c
+	JOIN tp_users u ON u.id = c.user_id
+	JOIN tp_clinics w ON w.id = c.workspace_id
+`
+
+func scanComplaint(scan func(dest ...any) error) (domain.Complaint, error) {
+	var (
+		c            domain.Complaint
+		cID, uID, ws pgtype.UUID
+	)
+	err := scan(
+		&cID, &uID, &ws, &c.UserEmail, &c.UserName, &c.ClinicName,
+		&c.Category, &c.Subject, &c.Message, &c.Status, &c.AdminNote,
+		&c.ResolvedAt, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return c, err
+	}
+	c.ID, c.UserID, c.WorkspaceID = fromUUID(cID), fromUUID(uID), fromUUID(ws)
+	return c, nil
+}
+
+func (s *Store) CreateComplaint(ctx context.Context, c domain.Complaint) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO tp_complaints (
+			id, user_id, workspace_id, category, subject, message, status, admin_note, resolved_at, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	`, toUUID(c.ID), toUUID(c.UserID), toUUID(c.WorkspaceID), c.Category, c.Subject, c.Message, c.Status, c.AdminNote, c.ResolvedAt, c.CreatedAt, c.UpdatedAt)
+	return err
+}
+
+func (s *Store) ListUserComplaints(ctx context.Context, userID id.ID, limit, offset int) ([]domain.Complaint, int, error) {
+	u := toUUID(userID)
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_complaints WHERE user_id = $1`, u).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.pool.Query(ctx, complaintSelect+` WHERE c.user_id = $1 ORDER BY c.created_at DESC, c.id DESC LIMIT $2 OFFSET $3`, u, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []domain.Complaint
+	for rows.Next() {
+		c, err := scanComplaint(rows.Scan)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) ListComplaints(ctx context.Context, f domain.ComplaintFilter) ([]domain.Complaint, int, error) {
+	var w where
+	if f.Query != "" {
+		w.add("(c.subject ILIKE ? OR c.message ILIKE ? OR u.email::text ILIKE ? OR w.name ILIKE ?)", likePattern(f.Query))
+	}
+	if f.Status != "" {
+		w.add("c.status = ?", f.Status)
+	}
+	if f.Category != "" {
+		w.add("c.category = ?", f.Category)
+	}
+
+	var total int
+	countSQL := `
+		SELECT count(*)
+		FROM tp_complaints c
+		JOIN tp_users u ON u.id = c.user_id
+		JOIN tp_clinics w ON w.id = c.workspace_id
+	` + w.sql()
+	if err := s.pool.QueryRow(ctx, countSQL, w.args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	q := complaintSelect + w.sql() + fmt.Sprintf(
+		" ORDER BY c.created_at DESC, c.id DESC LIMIT $%d OFFSET $%d",
+		w.next(), w.next()+1,
+	)
+	args := append(append([]any{}, w.args...), f.Limit, f.Offset)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []domain.Complaint
+	for rows.Next() {
+		c, err := scanComplaint(rows.Scan)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) CountComplaintsByStatus(ctx context.Context) (domain.ComplaintStatusCounts, error) {
+	var c domain.ComplaintStatusCounts
+	err := s.pool.QueryRow(ctx, `
+		SELECT
+			count(*),
+			count(*) FILTER (WHERE status = 'open'),
+			count(*) FILTER (WHERE status = 'in_progress'),
+			count(*) FILTER (WHERE status = 'resolved')
+		FROM tp_complaints
+	`).Scan(&c.All, &c.Open, &c.InProgress, &c.Resolved)
+	return c, err
+}
+
+func (s *Store) GetComplaint(ctx context.Context, complaintID id.ID) (domain.Complaint, error) {
+	c, err := scanComplaint(s.pool.QueryRow(ctx, complaintSelect+` WHERE c.id = $1`, toUUID(complaintID)).Scan)
+	if err != nil {
+		return domain.Complaint{}, mapNotFound(err, "complaint_not_found", "complaint not found")
+	}
+	return c, nil
+}
+
+func (s *Store) UpdateComplaint(ctx context.Context, c domain.Complaint) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE tp_complaints
+		SET status = $2, admin_note = $3, resolved_at = $4, updated_at = $5
+		WHERE id = $1
+	`, toUUID(c.ID), c.Status, c.AdminNote, c.ResolvedAt, c.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.New("complaint_not_found", "complaint not found", errx.ErrNotFound)
+	}
+	return nil
 }

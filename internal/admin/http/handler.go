@@ -25,8 +25,17 @@ func NewHandler(svc *app.Service, auth *authn.JWT) *Handler {
 	return &Handler{svc: svc, auth: auth}
 }
 
-// Register mounts the back-office API under /admin. Every route requires the admin role.
+// Register mounts the back-office API under /admin (admin role required)
+// and user-facing complaint submission under /complaints (authenticated user required).
 func (h *Handler) Register(r chi.Router) {
+	r.Route("/complaints", func(r chi.Router) {
+		if h.auth != nil {
+			r.Use(h.auth.Require)
+		}
+		r.Post("/", h.createComplaint)
+		r.Get("/", h.listMyComplaints)
+	})
+
 	r.Route("/admin", func(r chi.Router) {
 		if h.auth != nil {
 			r.Use(h.auth.RequireAdmin)
@@ -39,7 +48,8 @@ func (h *Handler) Register(r chi.Router) {
 		r.Post("/users/{userID}/reset-password", h.resetPassword)
 		r.Put("/users/{userID}/subscription", h.updateSubscription)
 
-		r.Get("/documents", h.listDocuments)
+		r.Get("/complaints", h.listComplaints)
+		r.Patch("/complaints/{complaintID}", h.updateComplaint)
 
 		r.Get("/plans", h.listPlans)
 		r.Post("/plans", h.createPlan)
@@ -204,28 +214,6 @@ func (h *Handler) updateSubscription(w http.ResponseWriter, r *http.Request) {
 		BonusPlanQuota: req.BonusPlanQuota, AddCredits: req.AddCredits, PlansCreatedCount: req.PlansCreatedCount,
 		WebPresentationsCreatedCount: req.WebPresentationsCreatedCount, ResetUsage: req.ResetUsage,
 	})
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	ok(w, out)
-}
-
-// ---------------------------------------------------------------- documents
-
-func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, offset := pageParams(r)
-	f := domain.DocumentFilter{Query: q.Get("q"), Status: q.Get("status"), Kind: q.Get("kind"), Limit: limit, Offset: offset}
-	if raw := q.Get("user_id"); raw != "" {
-		uid, err := id.Parse(raw)
-		if err != nil {
-			httpx.WriteError(w, errx.New("invalid_id", "user_id is invalid", errx.ErrInvalid))
-			return
-		}
-		f.UserID = &uid
-	}
-	out, err := h.svc.ListDocuments(r.Context(), f)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -427,6 +415,86 @@ func (h *Handler) createAdmin(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pageParams(r)
 	out, err := h.svc.ListAudit(r.Context(), limit, offset)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+// ---------------------------------------------------------------- complaints
+
+type createComplaintRequest struct {
+	Category string `json:"category"`
+	Subject  string `json:"subject"`
+	Message  string `json:"message"`
+}
+
+func (h *Handler) createComplaint(w http.ResponseWriter, r *http.Request) {
+	var req createComplaintRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.svc.CreateComplaint(r.Context(), app.CreateComplaintInput{
+		Category: req.Category,
+		Subject:  req.Subject,
+		Message:  req.Message,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) listMyComplaints(w http.ResponseWriter, r *http.Request) {
+	limit, offset := pageParams(r)
+	out, err := h.svc.ListMyComplaints(r.Context(), limit, offset)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+func (h *Handler) listComplaints(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, offset := pageParams(r)
+	out, err := h.svc.ListComplaints(r.Context(), domain.ComplaintFilter{
+		Query:    q.Get("q"),
+		Status:   q.Get("status"),
+		Category: q.Get("category"),
+		Limit:    limit,
+		Offset:   offset,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+type updateComplaintRequest struct {
+	Status    *string `json:"status"`
+	AdminNote *string `json:"admin_note"`
+}
+
+func (h *Handler) updateComplaint(w http.ResponseWriter, r *http.Request) {
+	cid, err := pathID(r, "complaintID")
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req updateComplaintRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.svc.UpdateComplaint(r.Context(), cid, app.UpdateComplaintInput{
+		Status:    req.Status,
+		AdminNote: req.AdminNote,
+	})
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

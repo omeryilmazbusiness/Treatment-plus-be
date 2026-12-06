@@ -125,23 +125,73 @@ type PlanCount struct {
 	Users    int    `json:"users"`
 }
 
+type DailyMetric struct {
+	Date      string `json:"date"`
+	NewUsers  int    `json:"new_users"`
+	Documents int    `json:"documents"`
+}
+
 type Overview struct {
-	TotalUsers          int         `json:"total_users"`
-	ClinicUsers         int         `json:"clinic_users"`
-	PersonalUsers       int         `json:"personal_users"`
-	AdminUsers          int         `json:"admin_users"`
-	DisabledUsers       int         `json:"disabled_users"`
-	NewUsers7d          int         `json:"new_users_7d"`
-	NewUsers30d         int         `json:"new_users_30d"`
-	DocumentsTotal      int         `json:"documents_total"`
-	DocumentsReady      int         `json:"documents_ready"`
-	Documents7d         int         `json:"documents_7d"`
-	Documents30d        int         `json:"documents_30d"`
-	TrialUsers          int         `json:"trial_users"`
-	PaidUsers           int         `json:"paid_users"`
-	NoSubscription      int         `json:"no_subscription_users"`
-	ExpiredSubscription int         `json:"expired_subscriptions"`
-	PlanBreakdown       []PlanCount `json:"plan_breakdown"`
+	TotalUsers          int           `json:"total_users"`
+	ClinicUsers         int           `json:"clinic_users"`
+	PersonalUsers       int           `json:"personal_users"`
+	AdminUsers          int           `json:"admin_users"`
+	DisabledUsers       int           `json:"disabled_users"`
+	NewUsers7d          int           `json:"new_users_7d"`
+	NewUsers30d         int           `json:"new_users_30d"`
+	DocumentsTotal      int           `json:"documents_total"`
+	DocumentsReady      int           `json:"documents_ready"`
+	Documents7d         int           `json:"documents_7d"`
+	Documents30d        int           `json:"documents_30d"`
+	PatientsTotal       int           `json:"patients_total"`
+	FreeUsers           int           `json:"free_users"`
+	PaidUsers           int           `json:"paid_users"`
+	ExpiredSubscription int           `json:"expired_subscriptions"`
+	OpenComplaints      int           `json:"open_complaints"`
+	PlanBreakdown       []PlanCount   `json:"plan_breakdown"`
+	DailyActivity       []DailyMetric `json:"daily_activity"`
+}
+
+// Complaint is a user-submitted complaint, bug report, or feedback visible in the admin panel.
+type Complaint struct {
+	ID          id.ID      `json:"id"`
+	UserID      id.ID      `json:"user_id"`
+	WorkspaceID id.ID      `json:"workspace_id"`
+	UserEmail   string     `json:"user_email,omitempty"`
+	UserName    string     `json:"user_name,omitempty"`
+	ClinicName  string     `json:"clinic_name,omitempty"`
+	Category    string     `json:"category"`
+	Subject     string     `json:"subject"`
+	Message     string     `json:"message"`
+	Status      string     `json:"status"`
+	AdminNote   string     `json:"admin_note"`
+	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// ComplaintFilter narrows the admin complaints list. Zero values mean "no filter".
+type ComplaintFilter struct {
+	Query    string
+	Status   string
+	Category string
+	Limit    int
+	Offset   int
+}
+
+type ComplaintStatusCounts struct {
+	All        int `json:"all"`
+	Open       int `json:"open"`
+	InProgress int `json:"in_progress"`
+	Resolved   int `json:"resolved"`
+}
+
+type ComplaintPage struct {
+	Items  []Complaint           `json:"items"`
+	Total  int                   `json:"total"`
+	Limit  int                   `json:"limit"`
+	Offset int                   `json:"offset"`
+	Counts ComplaintStatusCounts `json:"counts"`
 }
 
 type AuditEntry struct {
@@ -175,22 +225,12 @@ type UserFilter struct {
 	Offset    int
 }
 
-// DocumentFilter narrows the cross-account document list.
-type DocumentFilter struct {
-	UserID *id.ID
-	Query  string
-	Status string
-	Kind   string
-	Limit  int
-	Offset int
-}
-
 var (
-	userRoles  = map[string]bool{"clinic": true, "admin": true}
-	userSorts  = map[string]bool{"created_at": true, "email": true, "name": true, "documents": true, "used": true}
-	accountSet = map[string]bool{"active": true, "disabled": true}
-	docStatus  = map[string]bool{"draft": true, "ready": true, "sent": true, "viewed": true, "accepted": true, "expired": true}
-	docKinds   = map[string]bool{"classic": true, "ultimate": true, "both": true}
+	userRoles           = map[string]bool{"clinic": true, "admin": true}
+	userSorts           = map[string]bool{"created_at": true, "email": true, "name": true, "documents": true, "used": true}
+	accountSet          = map[string]bool{"active": true, "disabled": true}
+	complaintCategories = map[string]bool{"complaint": true, "bug": true, "suggestion": true, "billing": true, "general": true}
+	complaintStatuses   = map[string]bool{"open": true, "in_progress": true, "resolved": true}
 )
 
 func ClampPage(limit, offset int) (int, int) {
@@ -235,15 +275,34 @@ func (f UserFilter) Normalize() (UserFilter, error) {
 	return f, nil
 }
 
-func (f DocumentFilter) Normalize() (DocumentFilter, error) {
+func ParseComplaintCategory(v string) (string, error) {
+	c := strings.ToLower(strings.TrimSpace(v))
+	if c == "" {
+		return "general", nil
+	}
+	if !complaintCategories[c] {
+		return "", errx.New("invalid_category", "category must be complaint, bug, suggestion, billing or general", errx.ErrInvalid)
+	}
+	return c, nil
+}
+
+func ParseComplaintStatus(v string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(v))
+	if !complaintStatuses[s] {
+		return "", errx.New("invalid_status", "status must be open, in_progress or resolved", errx.ErrInvalid)
+	}
+	return s, nil
+}
+
+func (f ComplaintFilter) Normalize() (ComplaintFilter, error) {
 	f.Query = strings.TrimSpace(f.Query)
 	f.Status = strings.ToLower(strings.TrimSpace(f.Status))
-	f.Kind = strings.ToLower(strings.TrimSpace(f.Kind))
-	if f.Status != "" && !docStatus[f.Status] {
-		return f, errx.New("invalid_status", "unknown document status", errx.ErrInvalid)
+	f.Category = strings.ToLower(strings.TrimSpace(f.Category))
+	if f.Status != "" && !complaintStatuses[f.Status] {
+		return f, errx.New("invalid_status", "unknown complaint status", errx.ErrInvalid)
 	}
-	if f.Kind != "" && !docKinds[f.Kind] {
-		return f, errx.New("invalid_kind", "kind must be classic, ultimate or both", errx.ErrInvalid)
+	if f.Category != "" && !complaintCategories[f.Category] {
+		return f, errx.New("invalid_category", "unknown complaint category", errx.ErrInvalid)
 	}
 	f.Limit, f.Offset = ClampPage(f.Limit, f.Offset)
 	return f, nil

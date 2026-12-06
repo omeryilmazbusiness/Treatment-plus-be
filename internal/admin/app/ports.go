@@ -59,13 +59,18 @@ type Store interface {
 	CreateAddonPack(ctx context.Context, pack subdomain.CreditAddonPack) error
 	UpdateAddonPack(ctx context.Context, pack subdomain.CreditAddonPack) error
 
-	ListDocuments(ctx context.Context, f domain.DocumentFilter) ([]domain.Document, int, error)
-
 	CreateAdmin(ctx context.Context, a NewAdmin) error
 	RootAdminExists(ctx context.Context) (bool, error)
 
 	InsertAudit(ctx context.Context, e domain.AuditEntry) error
 	ListAudit(ctx context.Context, limit, offset int) ([]domain.AuditEntry, int, error)
+
+	CreateComplaint(ctx context.Context, c domain.Complaint) error
+	ListUserComplaints(ctx context.Context, userID id.ID, limit, offset int) ([]domain.Complaint, int, error)
+	ListComplaints(ctx context.Context, f domain.ComplaintFilter) ([]domain.Complaint, int, error)
+	CountComplaintsByStatus(ctx context.Context) (domain.ComplaintStatusCounts, error)
+	GetComplaint(ctx context.Context, complaintID id.ID) (domain.Complaint, error)
+	UpdateComplaint(ctx context.Context, c domain.Complaint) error
 }
 
 type PasswordHasher interface {

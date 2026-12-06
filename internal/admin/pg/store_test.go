@@ -104,8 +104,16 @@ func TestAdminPG_EndToEnd(t *testing.T) {
 		t.Fatalf("non-admin overview: want forbidden, got %v", err)
 	}
 
-	if _, err := svc.Overview(actx); err != nil {
+	ov, err := svc.Overview(actx)
+	if err != nil {
 		t.Fatalf("overview: %v", err)
+	}
+	if len(ov.DailyActivity) != 30 {
+		t.Fatalf("overview daily_activity: want 30 days, got %d", len(ov.DailyActivity))
+	}
+	lastDay := ov.DailyActivity[len(ov.DailyActivity)-1]
+	if lastDay.NewUsers < 1 {
+		t.Fatalf("overview daily_activity last day (%s): expected >= 1 new user, got %+v", lastDay.Date, lastDay)
 	}
 
 	// Give the account a package, then extra credits.

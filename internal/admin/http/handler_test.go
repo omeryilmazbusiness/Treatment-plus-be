@@ -27,9 +27,10 @@ type fakeStore struct {
 	targets  map[id.ID]app.Target
 	plans    map[string]subdomain.SubscriptionPlan
 	addons   map[string]subdomain.CreditAddonPack
-	subs     map[id.ID]subdomain.ClinicSubscription
-	audits   []domain.AuditEntry
-	disabled map[id.ID]bool
+	subs       map[id.ID]subdomain.ClinicSubscription
+	audits     []domain.AuditEntry
+	disabled   map[id.ID]bool
+	complaints map[id.ID]domain.Complaint
 }
 
 func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
@@ -45,8 +46,9 @@ func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
 		addons: map[string]subdomain.CreditAddonPack{
 			"addon_10": {ID: "addon_10", Label: "+10 Ek Kredi", Credits: 10, PriceCents: 3000, Currency: "USD", SortOrder: 10, IsActive: true},
 		},
-		subs:     map[id.ID]subdomain.ClinicSubscription{},
-		disabled: map[id.ID]bool{},
+		subs:       map[id.ID]subdomain.ClinicSubscription{},
+		disabled:   map[id.ID]bool{},
+		complaints: map[id.ID]domain.Complaint{},
 	}
 }
 
@@ -140,9 +142,6 @@ func (f *fakeStore) UpdateAddonPack(_ context.Context, p subdomain.CreditAddonPa
 	f.addons[p.ID] = p
 	return nil
 }
-func (f *fakeStore) ListDocuments(context.Context, domain.DocumentFilter) ([]domain.Document, int, error) {
-	return []domain.Document{}, 0, nil
-}
 func (f *fakeStore) CreateAdmin(_ context.Context, a app.NewAdmin) error {
 	f.targets[a.UserID] = app.Target{UserID: a.UserID, WorkspaceID: a.WorkspaceID, Email: a.Email, Role: "admin", IsRootAdmin: a.Root}
 	return nil
@@ -154,6 +153,58 @@ func (f *fakeStore) InsertAudit(_ context.Context, e domain.AuditEntry) error {
 }
 func (f *fakeStore) ListAudit(context.Context, int, int) ([]domain.AuditEntry, int, error) {
 	return f.audits, len(f.audits), nil
+}
+func (f *fakeStore) CreateComplaint(_ context.Context, c domain.Complaint) error {
+	f.complaints[c.ID] = c
+	return nil
+}
+func (f *fakeStore) ListUserComplaints(_ context.Context, uid id.ID, _, _ int) ([]domain.Complaint, int, error) {
+	var out []domain.Complaint
+	for _, c := range f.complaints {
+		if c.UserID == uid {
+			out = append(out, c)
+		}
+	}
+	return out, len(out), nil
+}
+func (f *fakeStore) ListComplaints(_ context.Context, filter domain.ComplaintFilter) ([]domain.Complaint, int, error) {
+	var out []domain.Complaint
+	for _, c := range f.complaints {
+		if filter.Status != "" && c.Status != filter.Status {
+			continue
+		}
+		if filter.Category != "" && c.Category != filter.Category {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, len(out), nil
+}
+func (f *fakeStore) CountComplaintsByStatus(context.Context) (domain.ComplaintStatusCounts, error) {
+	var out domain.ComplaintStatusCounts
+	for _, c := range f.complaints {
+		out.All++
+		switch c.Status {
+		case "open":
+			out.Open++
+		case "in_progress":
+			out.InProgress++
+		case "resolved":
+			out.Resolved++
+		}
+	}
+	return out, nil
+}
+func (f *fakeStore) GetComplaint(_ context.Context, cid id.ID) (domain.Complaint, error) {
+	c, ok := f.complaints[cid]
+	if !ok {
+		return domain.Complaint{}, errx.ErrNotFound
+	}
+	return c, nil
+}
+func (f *fakeStore) UpdateComplaint(_ context.Context, c domain.Complaint) error {
+	f.complaints[c.ID] = c
+	return nil
 }
 
 func TestAdminHTTP_RBACAndMutations(t *testing.T) {
@@ -232,5 +283,45 @@ func TestAdminHTTP_RBACAndMutations(t *testing.T) {
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create admin: want 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// User submits a complaint; admin lists and resolves it.
+	rec = do(http.MethodPost, "/complaints", clinicTok, map[string]any{
+		"category": "bug",
+		"subject":  "PDF export issue",
+		"message":  "When exporting a plan, the header logo looks blurry.",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create complaint: want 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var created domain.Complaint
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode complaint: %v", err)
+	}
+	if created.Status != "open" || created.Category != "bug" {
+		t.Fatalf("unexpected complaint: %+v", created)
+	}
+
+	// Clinic user can list own complaints, cannot list admin complaints.
+	if rec := do(http.MethodGet, "/complaints", clinicTok, nil); rec.Code != http.StatusOK {
+		t.Fatalf("list my complaints: want 200, got %d", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/admin/complaints", clinicTok, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("clinic accessing admin complaints: want 403, got %d", rec.Code)
+	}
+
+	// Admin can list and update complaint status.
+	if rec := do(http.MethodGet, "/admin/complaints", adminTok, nil); rec.Code != http.StatusOK {
+		t.Fatalf("admin list complaints: want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = do(http.MethodPatch, "/admin/complaints/"+created.ID.String(), adminTok, map[string]any{
+		"status":     "resolved",
+		"admin_note": "Fixed in latest release.",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin update complaint: want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if store.complaints[created.ID].Status != "resolved" || store.complaints[created.ID].AdminNote != "Fixed in latest release." {
+		t.Fatalf("complaint not updated: %+v", store.complaints[created.ID])
 	}
 }

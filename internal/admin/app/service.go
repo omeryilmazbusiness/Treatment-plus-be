@@ -680,25 +680,7 @@ func (s *Service) SetFreeTrialCredits(ctx context.Context, credits int) (FreeTri
 	return FreeTrial{PlanID: p.ID, Credits: p.PlanQuota, Name: p.Name}, nil
 }
 
-// ---------------------------------------------------------------- documents & audit
-
-func (s *Service) ListDocuments(ctx context.Context, f domain.DocumentFilter) (domain.Page[domain.Document], error) {
-	if _, err := s.actor(ctx); err != nil {
-		return domain.Page[domain.Document]{}, err
-	}
-	f, err := f.Normalize()
-	if err != nil {
-		return domain.Page[domain.Document]{}, err
-	}
-	items, total, err := s.store.ListDocuments(ctx, f)
-	if err != nil {
-		return domain.Page[domain.Document]{}, err
-	}
-	if items == nil {
-		items = []domain.Document{}
-	}
-	return domain.Page[domain.Document]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
-}
+// ---------------------------------------------------------------- audit
 
 func (s *Service) ListAudit(ctx context.Context, limit, offset int) (domain.Page[domain.AuditEntry], error) {
 	if _, err := s.actor(ctx); err != nil {
@@ -792,4 +774,153 @@ func (s *Service) provision(ctx context.Context, in CreateAdminInput, root bool)
 		return Target{}, err
 	}
 	return t, nil
+}
+
+// ---------------------------------------------------------------- complaints & feedback
+
+type CreateComplaintInput struct {
+	Category string
+	Subject  string
+	Message  string
+}
+
+type UpdateComplaintInput struct {
+	Status    *string
+	AdminNote *string
+}
+
+// CreateComplaint submits a user complaint or feedback report. Any authenticated user may call this.
+func (s *Service) CreateComplaint(ctx context.Context, in CreateComplaintInput) (domain.Complaint, error) {
+	uid, err := id.Parse(ctxkey.UserID(ctx))
+	if err != nil {
+		return domain.Complaint{}, errx.ErrUnauthenticated
+	}
+	wsID, err := id.Parse(ctxkey.ClinicID(ctx))
+	if err != nil {
+		return domain.Complaint{}, errx.ErrUnauthenticated
+	}
+	cat, err := domain.ParseComplaintCategory(in.Category)
+	if err != nil {
+		return domain.Complaint{}, err
+	}
+	subject := strings.TrimSpace(in.Subject)
+	if n := len([]rune(subject)); n < 2 || n > 200 {
+		return domain.Complaint{}, errx.New("invalid_subject", "subject must be between 2 and 200 characters", errx.ErrInvalid)
+	}
+	message := strings.TrimSpace(in.Message)
+	if n := len([]rune(message)); n < 5 || n > 5000 {
+		return domain.Complaint{}, errx.New("invalid_message", "message must be between 5 and 5000 characters", errx.ErrInvalid)
+	}
+	now := s.clock.Now()
+	c := domain.Complaint{
+		ID:          id.New(),
+		UserID:      uid,
+		WorkspaceID: wsID,
+		Category:    cat,
+		Subject:     subject,
+		Message:     message,
+		Status:      "open",
+		AdminNote:   "",
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.store.CreateComplaint(ctx, c); err != nil {
+		return domain.Complaint{}, err
+	}
+	return c, nil
+}
+
+// ListMyComplaints lists complaints submitted by the authenticated user.
+func (s *Service) ListMyComplaints(ctx context.Context, limit, offset int) (domain.Page[domain.Complaint], error) {
+	uid, err := id.Parse(ctxkey.UserID(ctx))
+	if err != nil {
+		return domain.Page[domain.Complaint]{}, errx.ErrUnauthenticated
+	}
+	limit, offset = domain.ClampPage(limit, offset)
+	items, total, err := s.store.ListUserComplaints(ctx, uid, limit, offset)
+	if err != nil {
+		return domain.Page[domain.Complaint]{}, err
+	}
+	if items == nil {
+		items = []domain.Complaint{}
+	}
+	return domain.Page[domain.Complaint]{Items: items, Total: total, Limit: limit, Offset: offset}, nil
+}
+
+// ListComplaints returns all user complaints for the admin panel along with status counts.
+func (s *Service) ListComplaints(ctx context.Context, f domain.ComplaintFilter) (domain.ComplaintPage, error) {
+	if _, err := s.actor(ctx); err != nil {
+		return domain.ComplaintPage{}, err
+	}
+	f, err := f.Normalize()
+	if err != nil {
+		return domain.ComplaintPage{}, err
+	}
+	items, total, err := s.store.ListComplaints(ctx, f)
+	if err != nil {
+		return domain.ComplaintPage{}, err
+	}
+	counts, err := s.store.CountComplaintsByStatus(ctx)
+	if err != nil {
+		return domain.ComplaintPage{}, err
+	}
+	if items == nil {
+		items = []domain.Complaint{}
+	}
+	return domain.ComplaintPage{
+		Items:  items,
+		Total:  total,
+		Limit:  f.Limit,
+		Offset: f.Offset,
+		Counts: counts,
+	}, nil
+}
+
+// UpdateComplaint lets an admin update the status and/or internal note of a complaint.
+func (s *Service) UpdateComplaint(ctx context.Context, complaintID id.ID, in UpdateComplaintInput) (domain.Complaint, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return domain.Complaint{}, err
+	}
+	if complaintID.IsZero() {
+		return domain.Complaint{}, errx.New("invalid_complaint_id", "complaint id is required", errx.ErrInvalid)
+	}
+	cur, err := s.store.GetComplaint(ctx, complaintID)
+	if err != nil {
+		return domain.Complaint{}, err
+	}
+	prevStatus := cur.Status
+	now := s.clock.Now()
+	if in.Status != nil {
+		st, err := domain.ParseComplaintStatus(*in.Status)
+		if err != nil {
+			return domain.Complaint{}, err
+		}
+		cur.Status = st
+		if st == "resolved" && cur.ResolvedAt == nil {
+			t := now
+			cur.ResolvedAt = &t
+		} else if st != "resolved" {
+			cur.ResolvedAt = nil
+		}
+	}
+	if in.AdminNote != nil {
+		note := strings.TrimSpace(*in.AdminNote)
+		if len([]rune(note)) > 3000 {
+			return domain.Complaint{}, errx.New("invalid_admin_note", "admin note must be at most 3000 characters", errx.ErrInvalid)
+		}
+		cur.AdminNote = note
+	}
+	cur.UpdatedAt = now
+	if err := s.store.UpdateComplaint(ctx, cur); err != nil {
+		return domain.Complaint{}, err
+	}
+	targetUID := cur.UserID
+	s.audit(ctx, actor, "complaint.update", &targetUID, map[string]any{
+		"complaint_id": cur.ID.String(),
+		"subject":      cur.Subject,
+		"before":       prevStatus,
+		"after":        cur.Status,
+	})
+	return cur, nil
 }
