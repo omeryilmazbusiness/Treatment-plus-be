@@ -47,7 +47,7 @@ func setupSubscriptionServer(t *testing.T) (*chi.Mux, *authn.JWT, *app.Service, 
 }
 
 func TestSubscriptionHTTP_EndToEnd(t *testing.T) {
-	r, jwtAuth, _, clinicID, userID := setupSubscriptionServer(t)
+	r, jwtAuth, svc, clinicID, userID := setupSubscriptionServer(t)
 
 	token, _, err := jwtAuth.Issue(userID, clinicID, identitydomain.RoleClinic, time.Now())
 	if err != nil {
@@ -62,18 +62,43 @@ func TestSubscriptionHTTP_EndToEnd(t *testing.T) {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
 
-	// 2. Subscribe to classic_monthly: POST /v1/subscriptions/subscribe
-	subBody := bytes.NewBufferString(`{"plan_id": "classic_monthly"}`)
-	subReq := httptest.NewRequest(http.MethodPost, "/v1/subscriptions/subscribe", subBody)
-	subReq.Header.Set("Authorization", "Bearer "+token)
-	subReq.Header.Set("Content-Type", "application/json")
-	subRec := httptest.NewRecorder()
-	r.ServeHTTP(subRec, subReq)
-	if subRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for subscribe, got %d body: %s", subRec.Code, subRec.Body.String())
+	// 2. Public & authenticated GET WhatsApp contact
+	for _, path := range []string{"/v1/public/subscriptions/whatsapp", "/v1/subscriptions/whatsapp"} {
+		wReq := httptest.NewRequest(http.MethodGet, path, nil)
+		if path == "/v1/subscriptions/whatsapp" {
+			wReq.Header.Set("Authorization", "Bearer "+token)
+		}
+		wRec := httptest.NewRecorder()
+		r.ServeHTTP(wRec, wReq)
+		if wRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for %s, got %d body: %s", path, wRec.Code, wRec.Body.String())
+		}
 	}
 
-	// 4. GET /v1/subscriptions/current
+	// 3. Self-service subscribe, change-tier, and addon purchase must be forbidden.
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/v1/subscriptions/subscribe", `{"plan_id": "classic_monthly"}`},
+		{"/v1/subscriptions/change-tier", `{"plan_id": "ultimate_yearly"}`},
+		{"/v1/subscriptions/addons", `{"pack_id": "addon_10"}`},
+	} {
+		req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for %s, got %d body: %s", tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4. Provision via service (simulating admin assignment), then verify GET /current and POST /cancel.
+	if _, err := svc.Subscribe(req.Context(), clinicID, "classic_monthly"); err != nil {
+		t.Fatal(err)
+	}
+
 	curReq := httptest.NewRequest(http.MethodGet, "/v1/subscriptions/current", nil)
 	curReq.Header.Set("Authorization", "Bearer "+token)
 	curRec := httptest.NewRecorder()
@@ -92,28 +117,7 @@ func TestSubscriptionHTTP_EndToEnd(t *testing.T) {
 		t.Fatal("classic subscription should not allow ultimate")
 	}
 
-	// 5. Upgrade to ultimate_yearly: POST /v1/subscriptions/change-tier
-	upgBody := bytes.NewBufferString(`{"plan_id": "ultimate_yearly"}`)
-	upgReq := httptest.NewRequest(http.MethodPost, "/v1/subscriptions/change-tier", upgBody)
-	upgReq.Header.Set("Authorization", "Bearer "+token)
-	upgReq.Header.Set("Content-Type", "application/json")
-	upgRec := httptest.NewRecorder()
-	r.ServeHTTP(upgRec, upgReq)
-	if upgRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for upgrade, got %d", upgRec.Code)
-	}
-	var upgRes app.SubscriptionSummaryDTO
-	if err := json.Unmarshal(upgRec.Body.Bytes(), &upgRes); err != nil {
-		t.Fatal(err)
-	}
-	if upgRes.Tier != "ultimate" {
-		t.Fatalf("expected tier ultimate, got %s", upgRes.Tier)
-	}
-	if !upgRes.AllowsUltimate {
-		t.Fatal("ultimate subscription must allow ultimate")
-	}
-
-	// 6. Cancel subscription: POST /v1/subscriptions/cancel
+	// 5. Cancel subscription: POST /v1/subscriptions/cancel
 	cancelReq := httptest.NewRequest(http.MethodPost, "/v1/subscriptions/cancel", nil)
 	cancelReq.Header.Set("Authorization", "Bearer "+token)
 	cancelRec := httptest.NewRecorder()

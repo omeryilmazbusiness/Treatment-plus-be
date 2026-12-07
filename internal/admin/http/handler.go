@@ -61,6 +61,8 @@ func (h *Handler) Register(r chi.Router) {
 
 		r.Get("/settings/free-trial", h.getFreeTrial)
 		r.Put("/settings/free-trial", h.setFreeTrial)
+		r.Get("/settings/whatsapp", h.getWhatsApp)
+		r.Put("/settings/whatsapp", h.setWhatsApp)
 
 		r.Post("/admins", h.createAdmin)
 		r.Get("/audit-log", h.listAudit)
@@ -381,6 +383,35 @@ func (h *Handler) setFreeTrial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.SetFreeTrialCredits(r.Context(), req.Credits)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+// ---------------------------------------------------------------- sales WhatsApp
+
+func (h *Handler) getWhatsApp(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.GetSalesWhatsApp(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+type whatsAppRequest struct {
+	WhatsAppNumber string `json:"whatsapp_number"`
+}
+
+func (h *Handler) setWhatsApp(w http.ResponseWriter, r *http.Request) {
+	var req whatsAppRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.svc.SetSalesWhatsApp(r.Context(), req.WhatsAppNumber)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

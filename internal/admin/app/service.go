@@ -680,6 +680,43 @@ func (s *Service) SetFreeTrialCredits(ctx context.Context, credits int) (FreeTri
 	return FreeTrial{PlanID: p.ID, Credits: p.PlanQuota, Name: p.Name}, nil
 }
 
+// ---------------------------------------------------------------- sales WhatsApp contact
+
+type WhatsAppSettings struct {
+	WhatsAppNumber string `json:"whatsapp_number"`
+}
+
+func (s *Service) GetSalesWhatsApp(ctx context.Context) (WhatsAppSettings, error) {
+	if _, err := s.actor(ctx); err != nil {
+		return WhatsAppSettings{}, err
+	}
+	val, err := s.store.GetPlatformSetting(ctx, subdomain.SettingKeySalesWhatsApp)
+	if err != nil {
+		return WhatsAppSettings{}, err
+	}
+	return WhatsAppSettings{WhatsAppNumber: val}, nil
+}
+
+func (s *Service) SetSalesWhatsApp(ctx context.Context, rawNumber string) (WhatsAppSettings, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return WhatsAppSettings{}, err
+	}
+	normalized, err := subdomain.NormalizeWhatsAppNumber(rawNumber)
+	if err != nil {
+		return WhatsAppSettings{}, err
+	}
+	before, err := s.store.GetPlatformSetting(ctx, subdomain.SettingKeySalesWhatsApp)
+	if err != nil {
+		return WhatsAppSettings{}, err
+	}
+	if err := s.store.SetPlatformSetting(ctx, subdomain.SettingKeySalesWhatsApp, normalized); err != nil {
+		return WhatsAppSettings{}, err
+	}
+	s.audit(ctx, actor, "settings.whatsapp", nil, map[string]any{"before": before, "after": normalized})
+	return WhatsAppSettings{WhatsAppNumber: normalized}, nil
+}
+
 // ---------------------------------------------------------------- audit
 
 func (s *Service) ListAudit(ctx context.Context, limit, offset int) (domain.Page[domain.AuditEntry], error) {

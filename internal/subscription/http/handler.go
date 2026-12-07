@@ -27,6 +27,7 @@ func (h *Handler) Register(r chi.Router) {
 	r.Get("/public/subscriptions/plans", h.listPlans)
 	r.Get("/public/subscriptions/addons", h.listAddons)
 	r.Get("/public/subscriptions/free-trial", h.getFreeTrial)
+	r.Get("/public/subscriptions/whatsapp", h.getSalesWhatsApp)
 
 	// Authenticated clinic subscription management
 	r.Group(func(r chi.Router) {
@@ -35,10 +36,11 @@ func (h *Handler) Register(r chi.Router) {
 		}
 		r.Get("/subscriptions/plans", h.listPlans)
 		r.Get("/subscriptions/addons", h.listAddons)
+		r.Get("/subscriptions/whatsapp", h.getSalesWhatsApp)
 		r.Get("/subscriptions/current", h.forbidAdmin(h.getCurrentSubscription))
-		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.subscribe))
-		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.changeTier))
-		r.Post("/subscriptions/addons", h.forbidAdmin(h.purchaseAddon))
+		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.selfServiceDisabled))
+		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.selfServiceDisabled))
+		r.Post("/subscriptions/addons", h.forbidAdmin(h.selfServiceDisabled))
 		r.Post("/subscriptions/cancel", h.forbidAdmin(h.cancelSubscription))
 	})
 }
@@ -81,6 +83,25 @@ func (h *Handler) getFreeTrial(w http.ResponseWriter, r *http.Request) {
 		"plan_id": "free_trial",
 		"credits": credits,
 	})
+}
+
+func (h *Handler) getSalesWhatsApp(w http.ResponseWriter, r *http.Request) {
+	number, err := h.svc.SalesWhatsAppNumber(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"whatsapp_number": number,
+	})
+}
+
+func (h *Handler) selfServiceDisabled(w http.ResponseWriter, _ *http.Request) {
+	httpx.WriteError(w, errx.New(
+		"self_service_disabled",
+		"Paket seçimi ve değişiklikleri yalnızca WhatsApp üzerinden ekibimiz tarafından gerçekleştirilmektedir.",
+		errx.ErrForbidden,
+	))
 }
 
 func (h *Handler) getCurrentSubscription(w http.ResponseWriter, r *http.Request) {

@@ -22,5 +22,6 @@ type SubscriptionStore interface {
 	AddBonusPlanQuota(ctx context.Context, clinicID id.ID, credits int) error
 	// ResetUsage starts a new monthly usage window with zero counters.
 	ResetUsage(ctx context.Context, clinicID id.ID, periodStart time.Time) error
+	GetPlatformSetting(ctx context.Context, key string) (string, error)
 }
 

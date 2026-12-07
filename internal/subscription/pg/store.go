@@ -354,6 +354,18 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 	})
 }
 
+func (s *Store) GetPlatformSetting(ctx context.Context, key string) (string, error) {
+	var val string
+	err := s.pool.QueryRow(ctx, `SELECT value FROM tp_platform_settings WHERE key = $1`, key).Scan(&val)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return val, nil
+}
+
 func nonZeroTime(t, fallback time.Time) time.Time {
 	if t.IsZero() {
 		return fallback

@@ -43,6 +43,10 @@ func (s *Service) FreeTrialCredits(ctx context.Context) (int, error) {
 	return plan.PlanQuota, nil
 }
 
+func (s *Service) SalesWhatsAppNumber(ctx context.Context) (string, error) {
+	return s.store.GetPlatformSetting(ctx, domain.SettingKeySalesWhatsApp)
+}
+
 type SubscriptionSummaryDTO struct {
 	ID                 string                  `json:"id"`
 	PlanID             string                  `json:"plan_id"`

@@ -71,6 +71,9 @@ type Store interface {
 	CountComplaintsByStatus(ctx context.Context) (domain.ComplaintStatusCounts, error)
 	GetComplaint(ctx context.Context, complaintID id.ID) (domain.Complaint, error)
 	UpdateComplaint(ctx context.Context, c domain.Complaint) error
+
+	GetPlatformSetting(ctx context.Context, key string) (string, error)
+	SetPlatformSetting(ctx context.Context, key, value string) error
 }
 
 type PasswordHasher interface {

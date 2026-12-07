@@ -995,3 +995,26 @@ func (s *Store) UpdateComplaint(ctx context.Context, c domain.Complaint) error {
 	}
 	return nil
 }
+
+// ---------------------------------------------------------------- platform settings
+
+func (s *Store) GetPlatformSetting(ctx context.Context, key string) (string, error) {
+	var val string
+	err := s.pool.QueryRow(ctx, `SELECT value FROM tp_platform_settings WHERE key = $1`, key).Scan(&val)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return val, nil
+}
+
+func (s *Store) SetPlatformSetting(ctx context.Context, key, value string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO tp_platform_settings (key, value)
+		VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+	`, key, value)
+	return err
+}

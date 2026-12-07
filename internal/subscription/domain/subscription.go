@@ -20,7 +20,36 @@ const (
 const (
 	PlanIDFreeZero  = "free_zero"
 	PlanIDFreeTrial = "free_trial"
+
+	SettingKeySalesWhatsApp = "sales_whatsapp_number"
 )
+
+// NormalizeWhatsAppNumber trims and validates a WhatsApp phone number in E.164 format.
+// An empty input is allowed (clears the configured number).
+func NormalizeWhatsAppNumber(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	var digits strings.Builder
+	for i, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits.WriteRune(r)
+		case r == '+' && i == 0:
+			// allowed leading plus
+		case r == ' ' || r == '-' || r == '(' || r == ')' || r == '.':
+			// formatting separators ignored
+		default:
+			return "", errx.New("invalid_whatsapp_number", "Geçerli bir telefon numarası girin (ör. +90 555 123 45 67).", errx.ErrInvalid)
+		}
+	}
+	d := digits.String()
+	if len(d) < 7 || len(d) > 15 {
+		return "", errx.New("invalid_whatsapp_number", "Telefon numarası ülke kodu ile birlikte 7 ile 15 rakam arasında olmalıdır.", errx.ErrInvalid)
+	}
+	return "+" + d, nil
+}
 
 func ParsePlanTier(raw string) (PlanTier, error) {
 	switch PlanTier(strings.ToLower(strings.TrimSpace(raw))) {

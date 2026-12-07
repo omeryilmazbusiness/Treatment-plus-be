@@ -31,6 +31,7 @@ type fakeStore struct {
 	audits     []domain.AuditEntry
 	disabled   map[id.ID]bool
 	complaints map[id.ID]domain.Complaint
+	settings   map[string]string
 }
 
 func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
@@ -49,6 +50,7 @@ func newFakeStore(rootID, rootWS, userID, userWS id.ID) *fakeStore {
 		subs:       map[id.ID]subdomain.ClinicSubscription{},
 		disabled:   map[id.ID]bool{},
 		complaints: map[id.ID]domain.Complaint{},
+		settings:   map[string]string{},
 	}
 }
 
@@ -206,6 +208,13 @@ func (f *fakeStore) UpdateComplaint(_ context.Context, c domain.Complaint) error
 	f.complaints[c.ID] = c
 	return nil
 }
+func (f *fakeStore) GetPlatformSetting(_ context.Context, key string) (string, error) {
+	return f.settings[key], nil
+}
+func (f *fakeStore) SetPlatformSetting(_ context.Context, key, value string) error {
+	f.settings[key] = value
+	return nil
+}
 
 func TestAdminHTTP_RBACAndMutations(t *testing.T) {
 	rootID, rootWS := id.New(), id.New()
@@ -257,6 +266,21 @@ func TestAdminHTTP_RBACAndMutations(t *testing.T) {
 	}
 	if store.plans[subdomain.PlanIDFreeTrial].PlanQuota != 10 {
 		t.Fatalf("free trial quota not updated: %d", store.plans[subdomain.PlanIDFreeTrial].PlanQuota)
+	}
+
+	// Update sales WhatsApp number.
+	rec = do(http.MethodPut, "/admin/settings/whatsapp", adminTok, map[string]any{"whatsapp_number": "+90 555 123 45 67"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set whatsapp: want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if store.settings[subdomain.SettingKeySalesWhatsApp] != "+905551234567" {
+		t.Fatalf("whatsapp not normalized/saved: %q", store.settings[subdomain.SettingKeySalesWhatsApp])
+	}
+	if rec := do(http.MethodGet, "/admin/settings/whatsapp", adminTok, nil); rec.Code != http.StatusOK {
+		t.Fatalf("get whatsapp: want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPut, "/admin/settings/whatsapp", adminTok, map[string]any{"whatsapp_number": "abc"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid whatsapp: want 422, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// Assign subscription + bonus credits to user.

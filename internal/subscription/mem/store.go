@@ -11,15 +11,17 @@ import (
 )
 
 type Store struct {
-	mu    sync.RWMutex
-	plans map[string]domain.SubscriptionPlan
-	subs  map[id.ID]domain.ClinicSubscription
+	mu       sync.RWMutex
+	plans    map[string]domain.SubscriptionPlan
+	subs     map[id.ID]domain.ClinicSubscription
+	settings map[string]string
 }
 
 func New() *Store {
 	s := &Store{
-		plans: make(map[string]domain.SubscriptionPlan),
-		subs:  make(map[id.ID]domain.ClinicSubscription),
+		plans:    make(map[string]domain.SubscriptionPlan),
+		subs:     make(map[id.ID]domain.ClinicSubscription),
+		settings: make(map[string]string),
 	}
 	// Seed default plans
 	now := time.Now().UTC()
@@ -228,4 +230,16 @@ func (s *Store) ResetUsage(ctx context.Context, clinicID id.ID, periodStart time
 	sub.UsagePeriodStart = periodStart
 	s.subs[clinicID] = sub
 	return nil
+}
+
+func (s *Store) GetPlatformSetting(ctx context.Context, key string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings[key], nil
+}
+
+func (s *Store) SetPlatformSetting(key, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings[key] = value
 }
