@@ -195,6 +195,15 @@ func (s *Service) UpdateSettings(ctx context.Context, workspaceID id.ID, input U
 	if err := current.Validate(); err != nil {
 		return domain.Settings{}, err
 	}
+	if input.Name != nil && current.Name != "" {
+		taken, err := s.store.IsClinicNameTaken(ctx, workspaceID, current.Name)
+		if err != nil {
+			return domain.Settings{}, err
+		}
+		if taken {
+			return domain.Settings{}, errx.New("clinic_name_taken", "this clinic name is already registered", errx.ErrConflict)
+		}
+	}
 	if err := s.store.SaveSettings(ctx, current); err != nil {
 		return domain.Settings{}, err
 	}

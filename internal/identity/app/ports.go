@@ -40,6 +40,11 @@ type UserGate interface {
 	IsUserDisabled(ctx context.Context, userID id.ID) (bool, error)
 }
 
+// ClinicNameChecker reports whether a clinic name conflicts with an existing clinic.
+type ClinicNameChecker interface {
+	IsClinicNameTaken(ctx context.Context, excludeWorkspaceID id.ID, name string) (bool, error)
+}
+
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(hash, password string) error

@@ -173,6 +173,7 @@ type googleAuthRequest struct {
 	Credential    string `json:"credential"`
 	IDToken       string `json:"id_token"`
 	Token         string `json:"token"`
+	ClinicName    string `json:"clinic_name"`
 	Locale        string `json:"locale"`
 	TermsAccepted bool   `json:"terms_accepted"`
 	TermsVersion  string `json:"terms_version"`
@@ -338,6 +339,7 @@ func (h *Handler) googleAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.svc.GoogleAuth(r.Context(), app.GoogleAuthInput{
 		Credential:    credential,
+		ClinicName:    req.ClinicName,
 		Locale:        req.Locale,
 		TermsAccepted: req.TermsAccepted,
 		TermsVersion:  req.TermsVersion,

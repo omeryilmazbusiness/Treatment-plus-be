@@ -10,6 +10,7 @@ import (
 type SettingsStore interface {
 	GetSettings(ctx context.Context, workspaceID id.ID) (domain.Settings, error)
 	SaveSettings(ctx context.Context, settings domain.Settings) error
+	IsClinicNameTaken(ctx context.Context, excludeWorkspaceID id.ID, name string) (bool, error)
 }
 
 type SubscriptionReader interface {

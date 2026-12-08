@@ -233,6 +233,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	}
 
 	identitySvc.WithUserGate(identityStore)
+	identitySvc.WithClinicNameChecker(clinicStore)
 	if googleVerifier := authn.NewGoogleVerifier(cfg.Auth.GoogleClientID); googleVerifier.Enabled() {
 		identitySvc.WithGoogleVerifier(&googleVerifierAdapter{v: googleVerifier})
 		log.Info("google sign-in enabled")

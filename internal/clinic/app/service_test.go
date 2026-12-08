@@ -7,6 +7,7 @@ import (
 
 	"github.com/treatment-plus/treatment-plus-be/internal/clinic/app"
 	"github.com/treatment-plus/treatment-plus-be/internal/clinic/domain"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/clinicname"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/money"
@@ -31,6 +32,18 @@ func (f *fakeSettingsStore) GetSettings(_ context.Context, wsID id.ID) (domain.S
 func (f *fakeSettingsStore) SaveSettings(_ context.Context, s domain.Settings) error {
 	f.data[s.WorkspaceID] = s
 	return nil
+}
+
+func (f *fakeSettingsStore) IsClinicNameTaken(_ context.Context, excludeWorkspaceID id.ID, name string) (bool, error) {
+	for wsID, st := range f.data {
+		if !excludeWorkspaceID.IsZero() && wsID == excludeWorkspaceID {
+			continue
+		}
+		if clinicname.Matches(name, st.Name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -144,5 +157,45 @@ func TestService_GetProducts(t *testing.T) {
 	}
 	if prods[1].ID != "ultimate" || !prods[1].Open {
 		t.Fatalf("ultimate must be open")
+	}
+}
+
+func TestService_UpdateSettingsRejectsDuplicateClinicName(t *testing.T) {
+	store := newFakeStore()
+	svc := app.NewService(store)
+	ctx := context.Background()
+
+	wsA := id.New()
+	wsB := id.New()
+
+	if _, err := svc.UpdateSettings(ctx, wsA, app.UpdateSettingsInput{
+		Name: ptr("Ali Klinik"),
+	}); err != nil {
+		t.Fatalf("wsA initial update failed: %v", err)
+	}
+
+	// Another workspace attempting any matching variation must be rejected with ErrConflict.
+	for _, attempt := range []string{"Ali", "ALİ", "Ali Klinik", "AliKlinik", "A.L.İ.", "Ali Diş Kliniği", "Ali Smile"} {
+		_, err := svc.UpdateSettings(ctx, wsB, app.UpdateSettingsInput{
+			Name: ptr(attempt),
+		})
+		if err == nil || !errors.Is(err, errx.ErrConflict) {
+			t.Fatalf("expected ErrConflict for %q, got %v", attempt, err)
+		}
+	}
+
+	// Distinct clinic name succeeds.
+	if _, err := svc.UpdateSettings(ctx, wsB, app.UpdateSettingsInput{
+		Name: ptr("Veli Klinik"),
+	}); err != nil {
+		t.Fatalf("distinct name should succeed, got %v", err)
+	}
+
+	// Same workspace updating its own settings (even re-sending its own name) succeeds.
+	if _, err := svc.UpdateSettings(ctx, wsA, app.UpdateSettingsInput{
+		Name:  ptr("Ali Klinik"),
+		Phone: ptr("+90 555 000 1122"),
+	}); err != nil {
+		t.Fatalf("same workspace keeping own name should succeed, got %v", err)
 	}
 }

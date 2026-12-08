@@ -3,11 +3,13 @@ package mem
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/app"
 	"github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/clinicname"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
@@ -59,6 +61,26 @@ func (s *Store) FindByEmail(_ context.Context, email string) (domain.Account, er
 		return domain.Account{}, errx.ErrNotFound
 	}
 	return s.accounts[wid], nil
+}
+
+func (s *Store) IsClinicNameTaken(_ context.Context, excludeWorkspaceID id.ID, name string) (bool, error) {
+	if strings.TrimSpace(name) == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for wid, acc := range s.accounts {
+		if acc.Role == domain.RoleAdmin {
+			continue
+		}
+		if !excludeWorkspaceID.IsZero() && wid == excludeWorkspaceID {
+			continue
+		}
+		if clinicname.Matches(name, acc.Workspace.Name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *Store) GetLatestTermsAcceptance(_ context.Context, userID id.ID) (domain.TermsAcceptance, error) {

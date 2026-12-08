@@ -44,6 +44,7 @@ type LoginInput struct {
 
 type GoogleAuthInput struct {
 	Credential    string
+	ClinicName    string
 	Locale        string
 	TermsAccepted bool
 	TermsVersion  string
@@ -92,9 +93,10 @@ type Service struct {
 	clock      clock.Clock
 	refreshTTL time.Duration
 	dummyHash  string
-	profiles   ProfileProvisioner
-	gate       UserGate
-	google     GoogleTokenVerifier
+	profiles    ProfileProvisioner
+	gate        UserGate
+	google      GoogleTokenVerifier
+	clinicNames ClinicNameChecker
 }
 
 // WithUserGate lets admins suspend accounts: suspended users cannot log in or refresh.
@@ -107,6 +109,32 @@ func (s *Service) WithUserGate(g UserGate) *Service {
 func (s *Service) WithGoogleVerifier(v GoogleTokenVerifier) *Service {
 	s.google = v
 	return s
+}
+
+// WithClinicNameChecker enforces clinic name uniqueness across registration and Google sign-in.
+func (s *Service) WithClinicNameChecker(c ClinicNameChecker) *Service {
+	s.clinicNames = c
+	return s
+}
+
+func (s *Service) ensureClinicNameAvailable(ctx context.Context, excludeWorkspaceID id.ID, name string) error {
+	checker := s.clinicNames
+	if checker == nil {
+		if c, ok := s.lookup.(ClinicNameChecker); ok {
+			checker = c
+		}
+	}
+	if checker == nil || strings.TrimSpace(name) == "" {
+		return nil
+	}
+	taken, err := checker.IsClinicNameTaken(ctx, excludeWorkspaceID, name)
+	if err != nil {
+		return fmt.Errorf("identity check clinic name: %w", err)
+	}
+	if taken {
+		return errx.New("clinic_name_taken", "this clinic name is already registered", errx.ErrConflict)
+	}
+	return nil
 }
 
 func (s *Service) ensureNotDisabled(ctx context.Context, userID id.ID) error {
@@ -187,6 +215,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		return AuthResult{}, errx.New("email_taken", "email already registered", errx.ErrConflict)
 	} else if !errors.Is(err, errx.ErrNotFound) {
 		return AuthResult{}, fmt.Errorf("identity register: lookup email: %w", err)
+	}
+	if err := s.ensureClinicNameAvailable(ctx, id.ID{}, name); err != nil {
+		return AuthResult{}, err
 	}
 
 	hash, err := s.hasher.Hash(in.Password)
@@ -413,6 +444,15 @@ func (s *Service) GoogleAuth(ctx context.Context, in GoogleAuthInput) (AuthResul
 		if err := s.ensureNotDisabled(ctx, account.User.ID); err != nil {
 			return AuthResult{}, err
 		}
+		if strings.TrimSpace(in.ClinicName) != "" {
+			normalized, err := domain.NormalizeName(in.ClinicName)
+			if err != nil {
+				return AuthResult{}, err
+			}
+			if err := s.ensureClinicNameAvailable(ctx, account.Workspace.ID, normalized); err != nil {
+				return AuthResult{}, err
+			}
+		}
 		session, rawRefresh, err := s.newSession(account.User.ID, account.Workspace.ID, account.Role, id.New(), now)
 		if err != nil {
 			return AuthResult{}, fmt.Errorf("identity google auth: new session: %w", err)
@@ -446,7 +486,26 @@ func (s *Service) GoogleAuth(ctx context.Context, in GoogleAuthInput) (AuthResul
 	}
 
 	// New user: provision clinic workspace + default settings + welcome credits.
-	workspaceName := deriveGoogleWorkspaceName(claims.Name, email)
+	var workspaceName string
+	if strings.TrimSpace(in.ClinicName) != "" {
+		normalized, err := domain.NormalizeName(in.ClinicName)
+		if err != nil {
+			return AuthResult{}, err
+		}
+		if err := s.ensureClinicNameAvailable(ctx, id.ID{}, normalized); err != nil {
+			return AuthResult{}, err
+		}
+		workspaceName = normalized
+	} else {
+		workspaceName = deriveGoogleWorkspaceName(claims.Name, email)
+		if err := s.ensureClinicNameAvailable(ctx, id.ID{}, workspaceName); err != nil {
+			if errors.Is(err, errx.ErrConflict) {
+				workspaceName = "Clinic Workspace"
+			} else {
+				return AuthResult{}, err
+			}
+		}
+	}
 	randomSecret, _, err := domain.NewRefreshSecret()
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("identity google auth: random secret: %w", err)

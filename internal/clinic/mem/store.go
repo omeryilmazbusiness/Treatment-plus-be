@@ -2,9 +2,11 @@ package mem
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/treatment-plus/treatment-plus-be/internal/clinic/domain"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/clinicname"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
@@ -52,4 +54,22 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 
 	s.data[settings.WorkspaceID] = settings
 	return nil
+}
+
+func (s *Store) IsClinicNameTaken(_ context.Context, excludeWorkspaceID id.ID, name string) (bool, error) {
+	if strings.TrimSpace(name) == "" {
+		return false, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for wsID, st := range s.data {
+		if !excludeWorkspaceID.IsZero() && wsID == excludeWorkspaceID {
+			continue
+		}
+		if clinicname.Matches(name, st.Name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

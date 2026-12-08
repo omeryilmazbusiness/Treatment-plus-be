@@ -88,6 +88,22 @@ func TestRegisterClinicAndPersonal(t *testing.T) {
 	}); !errors.Is(err, errx.ErrConflict) {
 		t.Fatalf("expected conflict, got %v", err)
 	}
+
+	if _, err := svc.Register(ctx, app.RegisterInput{
+		Name: "Ali Klinik", Email: "ali@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 333 4455"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
+	}); err != nil {
+		t.Fatalf("expected Ali Klinik registration to succeed, got %v", err)
+	}
+
+	if _, err := svc.Register(ctx, app.RegisterInput{
+		Name: "ALİ", Email: "ali2@clinic.com", Password: "secret-1a", Role: "clinic",
+		Clinic:        app.RequiredClinic("+90 555 444 5566"),
+		TermsAccepted: true, TermsVersion: domain.CurrentTermsVersion,
+	}); !errors.Is(err, errx.ErrConflict) {
+		t.Fatalf("expected ErrConflict for duplicate clinic name, got %v", err)
+	}
 }
 
 func TestRegisterLoginRefreshLogout(t *testing.T) {

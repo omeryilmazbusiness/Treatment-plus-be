@@ -233,3 +233,34 @@ func TestSettings_BodyWorkspaceIDCannotHijack(t *testing.T) {
 		t.Fatalf("expected 403 Forbidden when body tries to pass different workspace_id, got %d", rec.Code)
 	}
 }
+
+func TestSettings_DuplicateClinicNameReturns409(t *testing.T) {
+	r, jwtAuth, _, wsA, userA := setupTestServer(t)
+	tokenA := issueToken(t, jwtAuth, userA, wsA)
+
+	wsB := id.New()
+	userB := id.New()
+	tokenB := issueToken(t, jwtAuth, userB, wsB)
+
+	// Clinic A registers "Ali Klinik"
+	bA, _ := json.Marshal(map[string]any{"name": "Ali Klinik"})
+	reqA := httptest.NewRequest(http.MethodPatch, "/v1/clinic/settings", bytes.NewReader(bA))
+	reqA.Header.Set("Authorization", "Bearer "+tokenA)
+	reqA.Header.Set("Content-Type", "application/json")
+	recA := httptest.NewRecorder()
+	r.ServeHTTP(recA, reqA)
+	if recA.Code != http.StatusOK {
+		t.Fatalf("wsA PATCH expected 200, got %d: %s", recA.Code, recA.Body.String())
+	}
+
+	// Clinic B tries to set PDF/clinic name to "ALİ"
+	bB, _ := json.Marshal(map[string]any{"name": "ALİ"})
+	reqB := httptest.NewRequest(http.MethodPatch, "/v1/clinic/settings", bytes.NewReader(bB))
+	reqB.Header.Set("Authorization", "Bearer "+tokenB)
+	reqB.Header.Set("Content-Type", "application/json")
+	recB := httptest.NewRecorder()
+	r.ServeHTTP(recB, reqB)
+	if recB.Code != http.StatusConflict {
+		t.Fatalf("wsB PATCH expected 409 Conflict, got %d: %s", recB.Code, recB.Body.String())
+	}
+}

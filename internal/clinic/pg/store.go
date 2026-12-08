@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/treatment-plus/treatment-plus-be/internal/clinic/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/rls"
+	"github.com/treatment-plus/treatment-plus-be/internal/shared/clinicname"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/ctxkey"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
@@ -301,6 +303,43 @@ func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) erro
 		}
 		return nil
 	})
+}
+
+func (s *Store) IsClinicNameTaken(ctx context.Context, excludeWorkspaceID id.ID, name string) (bool, error) {
+	if strings.TrimSpace(name) == "" {
+		return false, nil
+	}
+
+	var excludeUUID pgtype.UUID
+	if !excludeWorkspaceID.IsZero() {
+		excludeUUID = toUUID(excludeWorkspaceID)
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT COALESCE(NULLIF(BTRIM(cs.name), ''), c.name) AS effective_name
+		FROM tp_clinics c
+		LEFT JOIN tp_clinic_settings cs ON cs.workspace_id = c.id
+		WHERE c.kind <> 'admin'
+		  AND ($1::uuid IS NULL OR c.id <> $1::uuid)
+	`, excludeUUID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return false, err
+		}
+		if clinicname.Matches(name, existing) {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 func decodeJSON[T any](raw []byte) T {
