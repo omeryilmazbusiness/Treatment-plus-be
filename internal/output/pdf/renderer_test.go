@@ -136,20 +136,33 @@ func TestClassicRenderer_EnglishPalette(t *testing.T) {
 	}
 }
 
-func TestClassicRenderer_ArabicRussianFallbackToEnglish(t *testing.T) {
-	for _, loc := range []string{"ar", "ru"} {
-		snap := sampleSnapshot()
-		snap.Locale = loc
-		raw, pages, err := pdf.NewRenderer().Render(context.Background(), snap, app.Images{Award: pdf.AwardJPEG()})
-		if err != nil {
-			t.Fatalf("%s: %v", loc, err)
-		}
-		if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
-			t.Fatalf("%s: pages=%d", loc, pages)
-		}
-		if domain.CopyFor(loc).WelcomeTitle != domain.CopyFor("en").WelcomeTitle {
-			t.Fatalf("%s must fall back to English copy", loc)
-		}
+func TestClassicRenderer_RussianNativeAndArabicFallbackToEnglish(t *testing.T) {
+	// Russian uses native Cyrillic copy (LiberationSans has full Cyrillic glyphs).
+	ruSnap := sampleSnapshot()
+	ruSnap.Locale = "ru"
+	raw, pages, err := pdf.NewRenderer().Render(context.Background(), ruSnap, app.Images{Award: pdf.AwardJPEG()})
+	if err != nil {
+		t.Fatalf("ru: %v", err)
+	}
+	if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+		t.Fatalf("ru: pages=%d", pages)
+	}
+	if domain.CopyFor("ru").WelcomeTitle != "Добро пожаловать" {
+		t.Fatalf("ru must use Russian copy, got %q", domain.CopyFor("ru").WelcomeTitle)
+	}
+
+	// Arabic falls back to English copy because embedded LiberationSans lacks Arabic glyphs.
+	arSnap := sampleSnapshot()
+	arSnap.Locale = "ar"
+	raw, pages, err = pdf.NewRenderer().Render(context.Background(), arSnap, app.Images{Award: pdf.AwardJPEG()})
+	if err != nil {
+		t.Fatalf("ar: %v", err)
+	}
+	if pages != 23 || !bytes.HasPrefix(raw, []byte("%PDF")) {
+		t.Fatalf("ar: pages=%d", pages)
+	}
+	if domain.CopyFor("ar").WelcomeTitle != domain.CopyFor("en").WelcomeTitle {
+		t.Fatalf("ar must fall back to English copy")
 	}
 }
 

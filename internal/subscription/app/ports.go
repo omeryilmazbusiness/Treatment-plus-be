@@ -25,3 +25,8 @@ type SubscriptionStore interface {
 	GetPlatformSetting(ctx context.Context, key string) (string, error)
 }
 
+// LocaleResolver optionally resolves a clinic's configured UI locale ("tr", "en", "ar", "ru").
+type LocaleResolver interface {
+	GetClinicLocale(ctx context.Context, clinicID id.ID) (string, error)
+}
+

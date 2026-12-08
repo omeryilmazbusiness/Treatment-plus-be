@@ -1,5 +1,7 @@
 package domain
 
+import "strings"
+
 // Primitive is a closed FX set. The player is an interpreter; new treatments add recipes, not engine forks (OCP).
 type Primitive string
 
@@ -60,10 +62,15 @@ type Playlist struct {
 }
 
 func (r Recipe) Title(locale string) string {
-	if locale == "en" {
-		return r.TitleEN
+	switch strings.ToLower(strings.TrimSpace(locale)) {
+	case "", "tr":
+		return r.TitleTR
+	default:
+		if r.TitleEN != "" {
+			return r.TitleEN
+		}
+		return r.TitleTR
 	}
-	return r.TitleTR
 }
 
 func AllPrimitives() []Primitive {

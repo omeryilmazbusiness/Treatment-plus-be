@@ -63,18 +63,86 @@ type Copy struct {
 	Planned         string
 }
 
+// UseRussianCopy reports whether the server-rendered PDF should use Russian copy.
+// The embedded LiberationSans font includes full Cyrillic glyphs.
+func UseRussianCopy(locale string) bool {
+	return strings.ToLower(strings.TrimSpace(locale)) == "ru"
+}
+
 // UseEnglishCopy reports whether the server-rendered PDF should use English copy.
 // The embedded PDF font has no Arabic glyphs and server-side FPDF does not have
-// full font shaping, so ar/ru fall back to English instead of Turkish.
+// RTL font shaping, so ar falls back to English instead of Turkish.
 func UseEnglishCopy(locale string) bool {
 	switch strings.ToLower(strings.TrimSpace(locale)) {
-	case "en", "ar", "ru":
+	case "en", "ar":
 		return true
 	}
 	return false
 }
 
 func CopyFor(locale string) Copy {
+	if UseRussianCopy(locale) {
+		return Copy{
+			CoverKicker:     "План лечения",
+			WelcomeTitle:    "Добро пожаловать",
+			WelcomeDefault:  "Уважаемый(ая) %s,\n\nБлагодарим вас за доверие. Этот план подробно описывает текущее состояние и рекомендуемые этапы лечения с прозрачным расчётом стоимости.\n\nМы будем рядом с вами на каждом этапе.",
+			AboutTitle:      "О клинике",
+			AboutDefault:    "Наша клиника — современный стоматологический центр, объединяющий передовые технологии, команду опытных специалистов и заботливый подход к каждому пациенту.\n\nИспользуя 3D-томографию, цифровое сканирование и CAD/CAM-системы, мы выполняем диагностику и реставрации с микронной точностью в полном соответствии с международными стандартами стерилизации.",
+			HighlightsTitle: "В цифрах",
+			DoctorTitle:     "Ваш врач",
+			SituationTitle:  "Текущее состояние",
+			SituationLead:   "Панорамный обзор и зубная формула FDI.",
+			FindingsTitle:   "Оценка по зубам",
+			VisitTitle:      "Визит",
+			VisitDate:       "Дата",
+			VisitNotes:      "Заметки к визиту",
+			SummaryTitle:    "Итоговый расчёт и скидки",
+			DiscountsTitle:  "Скидки",
+			Healing:         "Заживление",
+			EducationTitle:  "Ваше лечение",
+			EducationBody:   "Этапы лечения выстроены так, чтобы ткани успели восстановиться перед следующей процедурой. Материалы и методики подбираются для долговечности и естественного результата.",
+			AftercareTitle:  "Уход после лечения",
+			AftercareBody:   "Соблюдайте письменные рекомендации по гигиене, питанию в первые дни и графику контрольных осмотров. Свяжитесь с нами при усилении отёка, кровоточивости или боли.",
+			UltimateTitle:   "3D-симуляция лечения",
+			UltimateBody:    "Каждый этап вашего индивидуального плана визуализирован в интерактивной 3D-модели челюсти и зубов. Вы можете подробно ознакомиться с этапами лечения, материалами и ожидаемым результатом.",
+			WatchNow:        "СМОТРЕТЬ",
+			VisualTitle:     "Планируемый результат",
+			VisualBody:      "На следующих страницах показан клинический и лабораторный путь к вашей новой улыбке.",
+			MaterialTitle:   "Материалы",
+			MaterialBody:    "Для реставраций мы используем высокопрочную керамику, включая диоксид циркония: биосовместимый, цветостойкий и бережный к зубам-антагонистам материал.",
+			ResultTitle:     "Улыбка, к которой мы стремимся",
+			LabTitle:        "Лаборатория",
+			LabDefault:      "Наша клиника сотрудничает с высокотехнологичными зуботехническими лабораториями, оснащёнными системами CAD/CAM и 3D-сканирования. Реставрации изготавливаются с микронной точностью из биосовместимого циркония и стеклокерамики.",
+			AwardsTitle:     "Награды и стандарты",
+			AwardsDefault:   "Клиника работает в строгом соответствии с международными стандартами безопасности пациентов, стерилизации и клинического качества.",
+			HotelTitle:      "Проживание",
+			HotelDefault:    "Для иногородних и иностранных пациентов мы организуем проживание в партнёрских отелях 4–5 звёзд и индивидуальный VIP-трансфер из аэропорта и в клинику.\n\nНаши координаторы сопровождают вас на всех этапах поездки для вашего максимального комфорта.",
+			ContactTitle:    "Контакты",
+			Phone:           "Телефон",
+			Email:           "Эл. почта",
+			Hours:           "Часы работы",
+			Website:         "Сайт",
+			Address:         "Адрес",
+			Qty:             "Кол-во",
+			Unit:            "Цена",
+			Line:            "Сумма",
+			Teeth:           "Зубы",
+			Subtotal:        "Подытог",
+			Discount:        "Скидка",
+			Grand:           "Итого",
+			Package:         "Пакет",
+			Page:            "Стр.",
+			Intact:          "Здоров",
+			Missing:         "Отсутствует",
+			Filled:          "Пломба",
+			Caries:          "Кариес",
+			RootCanal:       "Канал",
+			Implant:         "Имплант",
+			Crown:           "Коронка",
+			Bridge:          "Мост",
+			Planned:         "Запланировано",
+		}
+	}
 	if UseEnglishCopy(locale) {
 		return Copy{
 			CoverKicker:     "Treatment plan",

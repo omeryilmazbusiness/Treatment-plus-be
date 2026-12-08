@@ -166,7 +166,13 @@ func (d *doc) pageHighlights() {
 	}
 	stats := validStats
 	if len(stats) == 0 {
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			stats = []domain.Stat{
+				{Value: "15+", Label: "Лет опыта"},
+				{Value: "99.4%", Label: "Довольных пациентов"},
+				{Value: "12 000+", Label: "Успешных процедур"},
+			}
+		} else if useEnglishCopy(d.locale) {
 			stats = []domain.Stat{
 				{Value: "15+", Label: "Years of Experience"},
 				{Value: "99.4%", Label: "Patient Satisfaction"},
@@ -228,7 +234,9 @@ func (d *doc) pageDoctor() {
 	d.pdf.CellFormat(178, 7, strings.TrimSpace(doc.Title+"  "+doc.Subtitle), "", 0, "C", false, 0, "")
 	bio := strings.TrimSpace(doc.Bio)
 	if bio == "" || bio == "—" || bio == "-" {
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			bio = "Наш ведущий специалист специализируется на эстетической стоматологии, имплантологии и цифровом дизайне улыбки, обеспечивая бережное и индивидуальное лечение."
+		} else if useEnglishCopy(d.locale) {
 			bio = "Our lead clinician specializes in aesthetic dentistry, implantology, and advanced smile design, dedicated to providing gentle and personalized treatment."
 		} else {
 			bio = "Kliniğimizin sorumlu hekimi estetik diş hekimliği, implantoloji ve dijital gülüş tasarımı alanlarında uzmanlaşmış olup, hasta konforunu ve klinik mükemmeliyeti esas almaktadır."
@@ -262,7 +270,9 @@ func (d *doc) pageSituation() {
 	d.pdf.CellFormat(178, 6, d.copy.SituationLead, "", 0, "L", false, 0, "")
 	d.odontogram(16, 50, 178, d.snap.Situation.ChartTeeth, d.snap.Situation.ToothFindings)
 	xrayFallback := "Röntgen görüntüsü bulunmamaktadır"
-	if useEnglishCopy(d.locale) {
+	if useRussianCopy(d.locale) {
+		xrayFallback = "Рентгеновский снимок отсутствует"
+	} else if useEnglishCopy(d.locale) {
 		xrayFallback = "No X-ray image available"
 	}
 	d.photoOrPlate("xray", d.images.Xray, 16, 100, 178, 150, xrayFallback)
@@ -754,7 +764,15 @@ func (d *doc) pageResult() {
 		d.font("B", 16)
 		d.setText(d.theme.Primary)
 		d.pdf.SetXY(26, 52)
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			d.pdf.CellFormat(160, 8, "Индивидуальный цифровой дизайн улыбки", "", 0, "L", false, 0, "")
+			d.font("", 11)
+			d.setText(d.theme.Muted)
+			d.pdf.SetXY(26, 62)
+			d.pdf.CellFormat(160, 6, "Эстетическая гармония, баланс лица и биосовместимая функция", "", 0, "L", false, 0, "")
+			d.multi(26, 76, 158, 6, "", 11, d.theme.Ink,
+				"Преображение вашей улыбки планируется с учётом золотого сечения, динамики губ и симметрии лица. Целевая форма зубов, естественная прозрачность и точный прикус создают здоровую и гармоничную улыбку.")
+		} else if useEnglishCopy(d.locale) {
 			d.pdf.CellFormat(160, 8, "Personalized Digital Smile Design", "", 0, "L", false, 0, "")
 			d.font("", 11)
 			d.setText(d.theme.Muted)
@@ -780,7 +798,16 @@ func (d *doc) pageResult() {
 			{"Doğal Doku & Renk", "Doğal diş minesinin ışık yansımasını taklit eden estetik seramik restorasyonlar."},
 			{"Fonksiyonel Uyum", "Konforlu çiğneme, dengeli çene kapanışı ve uzun ömürlü stabilite."},
 		}
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			cards = []struct {
+				t string
+				d string
+			}{
+				{"Золотое сечение", "Эстетическая линия улыбки, согласованная с контуром губ и пропорциями лица."},
+				{"Естественный цвет", "Керамика высокой прозрачности, передающая естественный блеск эмали."},
+				{"Функциональный прикус", "Сбалансированный прикус для комфорта и долгосрочной стабильности."},
+			}
+		} else if useEnglishCopy(d.locale) {
 			cards = []struct {
 				t string
 				d string
@@ -809,7 +836,9 @@ func (d *doc) pageResult() {
 		d.setText(d.theme.Primary)
 		d.pdf.SetXY(26, 248)
 		footerMsg := "Kliniğimiz, planlanan tedavi aşamalarında bu hedeflenen gülüş mimarisini eksiksiz uygulamayı taahhüt eder."
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			footerMsg = "Наша клиническая команда реализует этот дизайн улыбки на каждом запланированном этапе."
+		} else if useEnglishCopy(d.locale) {
 			footerMsg = "Our clinical team is committed to realizing this targeted smile design across each sequenced visit."
 		}
 		d.pdf.CellFormat(158, 6, footerMsg, "", 0, "C", false, 0, "")
@@ -834,7 +863,13 @@ func (d *doc) pageLab() {
 	}
 	stats := validLabStats
 	if len(stats) == 0 {
-		if useEnglishCopy(d.locale) {
+		if useRussianCopy(d.locale) {
+			stats = []domain.Stat{
+				{Value: "Микрон", Label: "Точность CAD/CAM"},
+				{Value: "Класс A+", Label: "Биосовместимый цирконий"},
+				{Value: "100%", Label: "Цифровой протокол"},
+			}
+		} else if useEnglishCopy(d.locale) {
 			stats = []domain.Stat{
 				{Value: "Micron", Label: "CAD/CAM Precision"},
 				{Value: "Class A+", Label: "Biocompatible Zirconia"},
@@ -888,7 +923,13 @@ func (d *doc) pageHotel() {
 	d.multi(16, 42, 178, 6.5, "", 12, d.theme.Ink, text)
 
 	var stats []domain.Stat
-	if useEnglishCopy(d.locale) {
+	if useRussianCopy(d.locale) {
+		stats = []domain.Stat{
+			{Value: "VIP", Label: "Трансфер аэропорт и клиника"},
+			{Value: "4 и 5*", Label: "Партнёрские отели"},
+			{Value: "Консьерж", Label: "Личный координатор"},
+		}
+	} else if useEnglishCopy(d.locale) {
 		stats = []domain.Stat{
 			{Value: "VIP", Label: "Airport & Clinic Transfers"},
 			{Value: "4 & 5 Star", Label: "Partner Luxury Hotels"},
@@ -979,20 +1020,14 @@ func firstBytes(a, b, c []byte) []byte {
 	return c
 }
 
+func useRussianCopy(locale string) bool { return domain.UseRussianCopy(locale) }
+
 func resolveOutputLocale(planLoc, clinicLoc string) string {
-	c := strings.ToLower(strings.TrimSpace(clinicLoc))
-	p := strings.ToLower(strings.TrimSpace(planLoc))
-	if c != "" && c != "tr" {
-		return c
-	}
-	if p != "" && p != "tr" {
+	if p := strings.ToLower(strings.TrimSpace(planLoc)); p != "" {
 		return p
 	}
-	if c != "" {
+	if c := strings.ToLower(strings.TrimSpace(clinicLoc)); c != "" {
 		return c
-	}
-	if p != "" {
-		return p
 	}
 	return "tr"
 }

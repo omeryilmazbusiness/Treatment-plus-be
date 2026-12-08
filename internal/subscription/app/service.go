@@ -14,8 +14,9 @@ import (
 )
 
 type Service struct {
-	store SubscriptionStore
-	clock clock.Clock
+	store          SubscriptionStore
+	clock          clock.Clock
+	localeResolver LocaleResolver
 }
 
 func NewService(store SubscriptionStore, clk clock.Clock) *Service {
@@ -26,6 +27,22 @@ func NewService(store SubscriptionStore, clk clock.Clock) *Service {
 		store: store,
 		clock: clk,
 	}
+}
+
+func (s *Service) WithLocaleResolver(r LocaleResolver) *Service {
+	s.localeResolver = r
+	return s
+}
+
+func (s *Service) ResolveClinicLocale(ctx context.Context, clinicID id.ID) string {
+	if s.localeResolver == nil || clinicID.IsZero() {
+		return ""
+	}
+	loc, err := s.localeResolver.GetClinicLocale(ctx, clinicID)
+	if err != nil {
+		return ""
+	}
+	return domain.NormalizeLocale(loc)
 }
 
 func (s *Service) ListPlans(ctx context.Context) ([]domain.SubscriptionPlan, error) {

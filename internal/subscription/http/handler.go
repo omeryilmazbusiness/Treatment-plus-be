@@ -11,6 +11,7 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/errx"
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 	"github.com/treatment-plus/treatment-plus-be/internal/subscription/app"
+	"github.com/treatment-plus/treatment-plus-be/internal/subscription/domain"
 )
 
 type Handler struct {
@@ -65,11 +66,34 @@ func (h *Handler) forbidStaff(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (h *Handler) resolveLocale(r *http.Request) string {
+	for _, raw := range []string{
+		r.URL.Query().Get("locale"),
+		r.URL.Query().Get("lang"),
+		r.Header.Get("X-Locale"),
+	} {
+		if loc := domain.NormalizeLocale(raw); loc != "" {
+			return loc
+		}
+	}
+	if clinicID, err := h.getClinicID(r); err == nil {
+		if loc := h.svc.ResolveClinicLocale(r.Context(), clinicID); loc != "" {
+			return loc
+		}
+	}
+	return domain.NormalizeLocale(r.Header.Get("Accept-Language"))
+}
+
 func (h *Handler) listPlans(w http.ResponseWriter, r *http.Request) {
 	plans, err := h.svc.ListPlans(r.Context())
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if loc := h.resolveLocale(r); loc != "" {
+		for i := range plans {
+			plans[i] = domain.LocalizePlan(plans[i], loc)
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"plans": plans})
 }
@@ -79,6 +103,11 @@ func (h *Handler) listAddons(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if loc := h.resolveLocale(r); loc != "" {
+		for i := range addons {
+			addons[i] = domain.LocalizeAddonPack(addons[i], loc)
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"addons": addons})
 }
@@ -106,10 +135,19 @@ func (h *Handler) getSalesWhatsApp(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) selfServiceDisabled(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) selfServiceDisabled(w http.ResponseWriter, r *http.Request) {
+	msg := "Paket seçimi ve değişiklikleri yalnızca WhatsApp üzerinden ekibimiz tarafından gerçekleştirilmektedir."
+	switch h.resolveLocale(r) {
+	case "en":
+		msg = "Plan selection and changes are handled exclusively by our team via WhatsApp."
+	case "ru":
+		msg = "Выбор и изменение тарифа осуществляются нашей командой через WhatsApp."
+	case "ar":
+		msg = "يتم اختيار الباقة وتعديلها حصرياً عبر فريقنا من خلال واتساب."
+	}
 	httpx.WriteError(w, errx.New(
 		"self_service_disabled",
-		"Paket seçimi ve değişiklikleri yalnızca WhatsApp üzerinden ekibimiz tarafından gerçekleştirilmektedir.",
+		msg,
 		errx.ErrForbidden,
 	))
 }
@@ -125,6 +163,9 @@ func (h *Handler) getCurrentSubscription(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if loc := h.resolveLocale(r); loc != "" {
+		dto.Plan = domain.LocalizePlan(dto.Plan, loc)
 	}
 	httpx.WriteJSON(w, http.StatusOK, dto)
 }

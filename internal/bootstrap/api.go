@@ -214,6 +214,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 
 	subStore := subpg.New(pool)
 	subSvc := subapp.NewService(subStore, clk)
+	subSvc.WithLocaleResolver(&subClinicLocaleAdapter{clinic: clinicSvc})
 	clinicSvc.WithSubscription(&clinicSubAdapter{svc: subSvc})
 
 	identitySvc, err := identityapp.NewService(
@@ -705,6 +706,18 @@ func (a *pdfSimulationURLAdapter) ResolveSimulationURL(ctx context.Context, clin
 
 type clinicSubAdapter struct {
 	svc *subapp.Service
+}
+
+type subClinicLocaleAdapter struct {
+	clinic *clinicapp.Service
+}
+
+func (a *subClinicLocaleAdapter) GetClinicLocale(ctx context.Context, clinicID id.ID) (string, error) {
+	st, err := a.clinic.GetSettings(ctx, clinicID)
+	if err != nil {
+		return "", err
+	}
+	return string(st.Locale), nil
 }
 
 func (a *clinicSubAdapter) GetActiveTier(ctx context.Context, wsID id.ID) (string, bool, error) {

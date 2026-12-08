@@ -295,12 +295,20 @@ func clientIP(r *http.Request) string {
 
 func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 	dataJSON, _ := json.Marshal(p)
+	cp := shareCopyFor(resolveShareLocale(p.Plan.Locale, p.Clinic.Locale))
+	jsCopyJSON, _ := json.Marshal(map[string]string{
+		"alreadyAccepted": cp.AlreadyAcceptedMsg,
+		"signaturePrompt": cp.SignaturePrompt,
+		"acceptSuccess":   cp.AcceptSuccessMsg,
+		"acceptError":     cp.AcceptErrorMsg,
+		"networkError":    cp.NetworkErrorMsg,
+	})
 	html := fmt.Sprintf(`<!DOCTYPE html>
-<html lang="tr" class="scroll-smooth">
+<html lang="%s" dir="%s" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>%s | %s - Tedavi Planı</title>
+    <title>%s | %s - %s</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:wght@500;700&display=swap" rel="stylesheet">
@@ -341,18 +349,18 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
             <div class="absolute -bottom-24 -left-24 w-48 h-48 bg-purple-500/20 rounded-full blur-3xl pointer-events-none"></div>
 
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 mb-4">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Kişiselleştirilmiş Tedavi Deneyimi
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> %s
             </span>
             <h2 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2 serif">%s</h2>
-            <p class="text-sm text-gray-300 font-light mb-4">Hazırlayan: <span class="font-medium text-white">%s</span></p>
+            <p class="text-sm text-gray-300 font-light mb-4">%s <span class="font-medium text-white">%s</span></p>
 
             <div class="grid grid-cols-2 gap-3 pt-3 border-t border-white/10 text-left">
                 <div class="p-3 rounded-xl bg-white/5">
-                    <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Tarih</p>
+                    <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">%s</p>
                     <p class="text-sm font-bold text-white mt-0.5">%s</p>
                 </div>
                 <div class="p-3 rounded-xl bg-white/5">
-                    <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Toplam Tutar</p>
+                    <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">%s</p>
                     <p class="text-sm font-bold text-cyan-400 mt-0.5">%s</p>
                 </div>
             </div>
@@ -365,10 +373,10 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
         <section class="space-y-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-lg font-bold text-white tracking-tight">Tedavi Aşamaları</h3>
-                    <p class="text-xs text-gray-400">Adım adım planlanan seanslar ve işlemler</p>
+                    <h3 class="text-lg font-bold text-white tracking-tight">%s</h3>
+                    <p class="text-xs text-gray-400">%s</p>
                 </div>
-                <span class="text-xs px-2.5 py-1 rounded-lg bg-white/5 text-gray-300 border border-white/10">%d Seans</span>
+                <span class="text-xs px-2.5 py-1 rounded-lg bg-white/5 text-gray-300 border border-white/10">%s</span>
             </div>
 
             <div class="space-y-3">
@@ -383,7 +391,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
                     <i data-lucide="stethoscope" class="w-7 h-7"></i>
                 </div>
                 <div>
-                    <p class="text-xs font-semibold text-cyan-400 uppercase tracking-wider">Hekiminiz</p>
+                    <p class="text-xs font-semibold text-cyan-400 uppercase tracking-wider">%s</p>
                     <h4 class="text-base font-bold text-white">%s</h4>
                     <p class="text-xs text-gray-400">%s</p>
                 </div>
@@ -393,16 +401,16 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 
         <!-- Action / Acceptance -->
         <section class="glass-card rounded-[2rem] p-6 text-center space-y-4 border border-cyan-500/30">
-            <h3 class="text-xl font-bold text-white">Yeni Gülüşünüz İçin Hazır mısınız?</h3>
+            <h3 class="text-xl font-bold text-white">%s</h3>
             <p class="text-xs text-gray-300 leading-relaxed">
-                Tedavi planınızı hemen dijital olarak onaylayabilir veya hekimimizle WhatsApp üzerinden iletişime geçebilirsiniz.
+                %s
             </p>
             <div class="space-y-2 pt-2">
                 <button onclick="acceptPlan()" id="acceptBtn" class="w-full py-3.5 px-6 rounded-xl gradient-brand text-white font-bold text-sm shadow-lg shadow-cyan-500/25 hover:opacity-90 active:scale-[0.98] transition">
                     %s
                 </button>
                 <a href="/v1/public/plans/%s/pdf" download class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 transition">
-                    <i data-lucide="file-down" class="w-4 h-4 text-cyan-400"></i> Klasik PDF Versiyonunu İndir
+                    <i data-lucide="file-down" class="w-4 h-4 text-cyan-400"></i> %s
                 </a>
             </div>
         </section>
@@ -411,7 +419,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
     <!-- Floating Sticky Bottom Bar -->
     <div class="fixed bottom-0 inset-x-0 z-40 bg-[#0b0f19]/90 backdrop-blur-xl border-t border-white/10 px-4 py-3 flex items-center justify-between max-w-xl mx-auto">
         <div>
-            <p class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Toplam Yatırım</p>
+            <p class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">%s</p>
             <p class="text-lg font-black text-white">%s</p>
         </div>
         <div class="flex items-center gap-2">
@@ -421,6 +429,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 
     <script>
         const PLAN_DATA = %s;
+        const COPY = %s;
         lucide.createIcons();
 
         // Send telemetry: opened
@@ -432,10 +441,10 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 
         async function acceptPlan() {
             if (PLAN_DATA.accepted) {
-                alert('Bu plan zaten daha önce onaylanmıştır.');
+                alert(COPY.alreadyAccepted);
                 return;
             }
-            const name = prompt('Lütfen planı onaylamak için Adınızı ve Soyadınızı giriniz:', (PLAN_DATA.plan && PLAN_DATA.plan.patient_name) || '');
+            const name = prompt(COPY.signaturePrompt, (PLAN_DATA.plan && PLAN_DATA.plan.patient_name) || '');
             if (!name) return;
             try {
                 const res = await fetch('/v1/public/plans/' + PLAN_DATA.token + '/accept', {
@@ -444,32 +453,38 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
                     body: JSON.stringify({ signature: name })
                 });
                 if (res.ok) {
-                    alert('Tedavi planınız başarıyla onaylandı! Kliniğimiz en kısa sürede sizinle iletişime geçecektir.');
+                    alert(COPY.acceptSuccess);
                     location.reload();
                 } else {
-                    alert('Bir hata oluştu, lütfen tekrar deneyiniz.');
+                    alert(COPY.acceptError);
                 }
             } catch (e) {
-                alert('Bağlantı hatası.');
+                alert(COPY.networkError);
             }
         }
     </script>
 </body>
 </html>`,
-		escape(p.Plan.PatientName), escape(p.Clinic.Name),
+		cp.Lang, cp.Dir,
+		escape(p.Plan.PatientName), escape(p.Clinic.Name), escape(cp.TitleSuffix),
 		escape(initials(p.Clinic.Name)), escape(p.Clinic.Name), escape(p.Clinic.Slogan),
 		whatsAppHeader(p.Clinic.CTA.WhatsAppNumber), escape(p.Clinic.Phone),
-		escape(p.Plan.PatientName), escape(p.Clinic.Doctor.Name),
-		p.Plan.CreatedAt.Format("02.01.2006"), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
-		renderWelcome(p.Plan.WelcomeLetter, p.Clinic.WelcomeBody),
-		len(p.Plan.Visits),
-		renderVisitsHTML(p.Plan.Visits, p.Plan.Currency),
-		escape(p.Clinic.Doctor.Name), escape(p.Clinic.Doctor.Title),
+		escape(cp.HeroBadge),
+		escape(p.Plan.PatientName), escape(cp.PreparedBy), escape(p.Clinic.Doctor.Name),
+		escape(cp.DateLabel), p.Plan.CreatedAt.Format("02.01.2006"),
+		escape(cp.TotalAmountLabel), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
+		renderWelcome(p.Plan.WelcomeLetter, p.Clinic.WelcomeBody, cp.WelcomeHeading),
+		escape(cp.StagesHeading), escape(cp.StagesSubtitle),
+		escape(fmt.Sprintf(cp.VisitCountFmt, len(p.Plan.Visits))),
+		renderVisitsHTML(p.Plan.Visits, p.Plan.Currency, cp),
+		escape(cp.DoctorHeading), escape(p.Clinic.Doctor.Name), escape(p.Clinic.Doctor.Title),
 		renderDoctorBio(p.Clinic.Doctor.Bio),
-		acceptanceBtnText(p.Accepted), escape(p.Token),
-		formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
+		escape(cp.ReadyHeading), escape(cp.ReadySubtitle),
+		acceptanceBtnText(p.Accepted, cp), escape(p.Token), escape(cp.DownloadPDFLabel),
+		escape(cp.TotalInvestmentLbl), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
 		whatsAppFooter(p.Clinic.CTA.WhatsAppNumber),
 		string(dataJSON),
+		string(jsCopyJSON),
 	)
 	_, err := w.Write([]byte(html))
 	return err
@@ -506,7 +521,7 @@ func formatMoney(amount int64, curr string) string {
 	return fmt.Sprintf("%.2f %s", major, symbol)
 }
 
-func renderWelcome(planWelcome, clinicWelcome string) string {
+func renderWelcome(planWelcome, clinicWelcome, heading string) string {
 	text := planWelcome
 	if text == "" {
 		text = clinicWelcome
@@ -516,9 +531,9 @@ func renderWelcome(planWelcome, clinicWelcome string) string {
 	}
 	return fmt.Sprintf(`
         <section class="glass-card rounded-[2rem] p-6 space-y-2 border-l-4 border-cyan-400">
-            <h3 class="text-sm font-bold text-white uppercase tracking-wider text-cyan-400">Kliniğimizden Mesaj</h3>
+            <h3 class="text-sm font-bold text-white uppercase tracking-wider text-cyan-400">%s</h3>
             <p class="text-sm text-gray-300 font-light leading-relaxed">%s</p>
-        </section>`, escape(text))
+        </section>`, escape(heading), escape(text))
 }
 
 func renderDoctorBio(bio string) string {
@@ -528,15 +543,15 @@ func renderDoctorBio(bio string) string {
 	return fmt.Sprintf(`<p class="text-xs text-gray-300 font-light leading-relaxed">%s</p>`, escape(bio))
 }
 
-func renderVisitsHTML(visits []app.SharedVisit, curr string) string {
+func renderVisitsHTML(visits []app.SharedVisit, curr string, cp shareCopy) string {
 	if len(visits) == 0 {
-		return `<div class="p-6 rounded-2xl glass-card text-center text-sm text-gray-400">Henüz tedavi kalemi eklenmemiş.</div>`
+		return fmt.Sprintf(`<div class="p-6 rounded-2xl glass-card text-center text-sm text-gray-400">%s</div>`, escape(cp.EmptyVisits))
 	}
 	var sb strings.Builder
 	for i, v := range visits {
 		phase := v.PhaseLabel
 		if phase == "" {
-			phase = fmt.Sprintf("%d. Seans", i+1)
+			phase = fmt.Sprintf(cp.DefaultPhaseFmt, i+1)
 		}
 		sb.WriteString(fmt.Sprintf(`
         <div class="glass-card rounded-2xl p-4 space-y-3">
@@ -556,7 +571,7 @@ func renderVisitsHTML(visits []app.SharedVisit, curr string) string {
 			for _, item := range v.Items {
 				teethBadge := ""
 				if len(item.Teeth) > 0 {
-					teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">Diş %s</span>`, escape(strings.Join(item.Teeth, ", ")))
+					teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">%s</span>`, escape(fmt.Sprintf(cp.ToothBadgeFmt, strings.Join(item.Teeth, ", "))))
 				}
 				sb.WriteString(fmt.Sprintf(`
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/5 text-xs">
@@ -565,10 +580,10 @@ func renderVisitsHTML(visits []app.SharedVisit, curr string) string {
                             <span class="font-semibold text-white">%s</span>
                             %s
                         </div>
-                        <p class="text-[11px] text-gray-400">%d Adet</p>
+                        <p class="text-[11px] text-gray-400">%s</p>
                     </div>
                     <span class="font-bold text-cyan-400">%s</span>
-                </div>`, escape(item.TreatmentName), teethBadge, item.Quantity, formatMoney(item.UnitPrice*int64(item.Quantity), curr)))
+                </div>`, escape(item.TreatmentName), teethBadge, escape(fmt.Sprintf(cp.QuantityFmt, item.Quantity)), formatMoney(item.UnitPrice*int64(item.Quantity), curr)))
 			}
 			sb.WriteString(`</div>`)
 		}
@@ -603,9 +618,9 @@ func whatsAppFooter(num string) string {
 	return fmt.Sprintf(`<a href="https://wa.me/%s" target="_blank" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"><i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp</a>`, clean)
 }
 
-func acceptanceBtnText(accepted bool) string {
+func acceptanceBtnText(accepted bool, cp shareCopy) string {
 	if accepted {
-		return "✓ Tedavi Planı Onaylandı"
+		return cp.AcceptedBtn
 	}
-	return "Tedavi Planını Onayla"
+	return cp.AcceptBtn
 }
