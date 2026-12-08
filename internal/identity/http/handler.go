@@ -43,6 +43,12 @@ func (h *Handler) Register(r chi.Router) {
 		r.Use(h.auth.Require)
 		r.Get("/workspaces/{workspaceID}", h.getWorkspace)
 		r.Get("/clinics/{clinicID}", h.getClinic)
+		r.Route("/clinic/staff", func(r chi.Router) {
+			r.Get("/", h.listStaff)
+			r.Post("/", h.createStaff)
+			r.Patch("/{userID}", h.updateStaff)
+			r.Delete("/{userID}", h.deleteStaff)
+		})
 	})
 }
 
@@ -469,4 +475,121 @@ func userJSON(a app.AccountView) userBody {
 
 func workspaceJSON(a app.AccountView) workspaceBody {
 	return workspaceBody{ID: a.Workspace.ID.String(), Name: a.Workspace.Name, Kind: string(a.Workspace.Kind)}
+}
+
+type staffMemberBody struct {
+	ID         string     `json:"id"`
+	Email      string     `json:"email"`
+	Name       string     `json:"name"`
+	Title      string     `json:"title"`
+	Role       string     `json:"role"`
+	Disabled   bool       `json:"disabled"`
+	DisabledAt *time.Time `json:"disabled_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type staffListResponse struct {
+	Members []staffMemberBody `json:"members"`
+	Count   int               `json:"count"`
+	Max     int               `json:"max"`
+}
+
+type createStaffRequest struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Title    string `json:"title"`
+}
+
+type updateStaffRequest struct {
+	Name     *string `json:"name,omitempty"`
+	Title    *string `json:"title,omitempty"`
+	Password *string `json:"password,omitempty"`
+	Disabled *bool   `json:"disabled,omitempty"`
+}
+
+func staffMemberJSON(m domain.StaffMember) staffMemberBody {
+	return staffMemberBody{
+		ID:         m.ID.String(),
+		Email:      m.Email,
+		Name:       m.Name,
+		Title:      m.Title,
+		Role:       string(m.Role),
+		Disabled:   m.Disabled(),
+		DisabledAt: m.DisabledAt,
+		CreatedAt:  m.CreatedAt,
+	}
+}
+
+func (h *Handler) listStaff(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.ListStaff(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	members := make([]staffMemberBody, 0, len(out.Members))
+	for _, m := range out.Members {
+		members = append(members, staffMemberJSON(m))
+	}
+	httpx.WriteJSON(w, http.StatusOK, staffListResponse{
+		Members: members,
+		Count:   out.Count,
+		Max:     out.Max,
+	})
+}
+
+func (h *Handler) createStaff(w http.ResponseWriter, r *http.Request) {
+	var req createStaffRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	member, err := h.svc.CreateStaff(r.Context(), app.CreateStaffInput{
+		Name:     req.Name,
+		Email:    req.Email,
+		Password: req.Password,
+		Title:    req.Title,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, staffMemberJSON(member))
+}
+
+func (h *Handler) updateStaff(w http.ResponseWriter, r *http.Request) {
+	staffID, err := id.Parse(chi.URLParam(r, "userID"))
+	if err != nil {
+		httpx.WriteError(w, errx.New("invalid_id", "staff user id is invalid", errx.ErrInvalid))
+		return
+	}
+	var req updateStaffRequest
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	member, err := h.svc.UpdateStaff(r.Context(), staffID, app.UpdateStaffInput{
+		Name:     req.Name,
+		Title:    req.Title,
+		Password: req.Password,
+		Disabled: req.Disabled,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, staffMemberJSON(member))
+}
+
+func (h *Handler) deleteStaff(w http.ResponseWriter, r *http.Request) {
+	staffID, err := id.Parse(chi.URLParam(r, "userID"))
+	if err != nil {
+		httpx.WriteError(w, errx.New("invalid_id", "staff user id is invalid", errx.ErrInvalid))
+		return
+	}
+	if err := h.svc.DeleteStaff(r.Context(), staffID); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

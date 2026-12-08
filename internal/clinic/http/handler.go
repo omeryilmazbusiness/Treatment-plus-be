@@ -35,8 +35,18 @@ func (h *Handler) Register(r chi.Router) {
 			r.Use(h.auth.Require)
 		}
 		r.Get("/clinic/settings", h.getSettings)
-		r.Patch("/clinic/settings", h.patchSettings)
+		r.Patch("/clinic/settings", h.forbidStaff(h.patchSettings))
 	})
+}
+
+func (h *Handler) forbidStaff(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ctxkey.Role(r.Context()) == "staff" {
+			httpx.WriteError(w, errx.New("owner_required", "only the clinic owner can update clinic settings", errx.ErrForbidden))
+			return
+		}
+		next(w, r)
+	}
 }
 
 type productsResponse struct {

@@ -31,21 +31,31 @@ func (h *Handler) Register(r chi.Router) {
 		}
 		// Diagnoses
 		r.Get("/catalog/diagnoses", h.listDiagnoses)
-		r.Post("/catalog/diagnoses", h.createDiagnosis)
-		r.Patch("/catalog/diagnoses/{id}", h.patchDiagnosis)
+		r.Post("/catalog/diagnoses", h.forbidStaff(h.createDiagnosis))
+		r.Patch("/catalog/diagnoses/{id}", h.forbidStaff(h.patchDiagnosis))
 
 		// Treatments
 		r.Get("/catalog/treatments", h.listTreatments)
-		r.Post("/catalog/treatments", h.createTreatment)
-		r.Patch("/catalog/treatments/{id}", h.patchTreatment)
-		r.Delete("/catalog/treatments/{id}", h.deleteTreatment)
+		r.Post("/catalog/treatments", h.forbidStaff(h.createTreatment))
+		r.Patch("/catalog/treatments/{id}", h.forbidStaff(h.patchTreatment))
+		r.Delete("/catalog/treatments/{id}", h.forbidStaff(h.deleteTreatment))
 
 		// Price lists
 		r.Get("/catalog/price-lists", h.listPriceLists)
-		r.Post("/catalog/price-lists", h.createPriceList)
+		r.Post("/catalog/price-lists", h.forbidStaff(h.createPriceList))
 		r.Get("/catalog/price-lists/{id}", h.getPriceList)
-		r.Put("/catalog/price-lists/{id}/items", h.setPriceItems)
+		r.Put("/catalog/price-lists/{id}/items", h.forbidStaff(h.setPriceItems))
 	})
+}
+
+func (h *Handler) forbidStaff(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ctxkey.Role(r.Context()) == "staff" {
+			httpx.WriteError(w, errx.New("owner_required", "only the clinic owner can modify catalog and pricing", errx.ErrForbidden))
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (h *Handler) getWorkspaceID(r *http.Request) (id.ID, error) {

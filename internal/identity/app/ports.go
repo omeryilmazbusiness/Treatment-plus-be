@@ -15,7 +15,43 @@ type WorkspaceReader interface {
 type AccountLookup interface {
 	FindByEmail(ctx context.Context, email string) (domain.Account, error)
 	FindByWorkspaceID(ctx context.Context, workspaceID id.ID) (domain.Account, error)
+	FindByUserAndWorkspace(ctx context.Context, userID, workspaceID id.ID) (domain.Account, error)
 	GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (domain.TermsAcceptance, error)
+}
+
+// StaffCreateParams is passed to StaffStore.CreateStaff inside a locked workspace transaction.
+type StaffCreateParams struct {
+	UserID       id.ID
+	WorkspaceID  id.ID
+	CreatedBy    id.ID
+	Email        string
+	FullName     string
+	Title        string
+	PasswordHash string
+	MaxStaff     int
+	CreatedAt    time.Time
+}
+
+// StaffUpdateParams applies partial updates to a clinic staff member.
+type StaffUpdateParams struct {
+	FullName     *string
+	Title        *string
+	PasswordHash *string
+	Disabled     *bool
+	UpdatedAt    time.Time
+}
+
+// StaffStore manages clinic staff accounts within a workspace.
+type StaffStore interface {
+	ListStaff(ctx context.Context, workspaceID id.ID) ([]domain.StaffMember, error)
+	CreateStaff(ctx context.Context, params StaffCreateParams) (domain.StaffMember, error)
+	UpdateStaff(ctx context.Context, workspaceID, staffUserID id.ID, params StaffUpdateParams) (domain.StaffMember, error)
+	DeleteStaff(ctx context.Context, workspaceID, staffUserID id.ID, now time.Time) error
+}
+
+// TokenCacheInvalidator evicts cached suspension verdicts so staff disable/delete takes effect immediately.
+type TokenCacheInvalidator interface {
+	Forget(userID id.ID)
 }
 
 type SessionReader interface {

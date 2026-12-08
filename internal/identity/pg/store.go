@@ -57,6 +57,271 @@ func (s *Store) FindByWorkspaceID(ctx context.Context, workspaceID id.ID) (domai
 	return acc, nil
 }
 
+func (s *Store) FindByUserAndWorkspace(ctx context.Context, userID, workspaceID id.ID) (domain.Account, error) {
+	var (
+		uID, wID, ownerID pgtype.UUID
+		email, pwHash     string
+		fullName, avatar  string
+		googleSub         string
+		userCreatedAt     pgtype.Timestamptz
+		wsName            string
+		wsKind, role      string
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT u.id, u.email::text, u.password_hash, u.full_name, u.avatar_url, u.google_sub, u.created_at,
+		       w.id, w.owner_user_id, w.name, w.kind::text, m.role::text
+		FROM tp_users u
+		JOIN tp_memberships m ON m.user_id = u.id
+		JOIN tp_clinics w ON w.id = m.workspace_id
+		WHERE u.id = $1 AND w.id = $2
+		LIMIT 1
+	`, toUUID(userID), toUUID(workspaceID)).Scan(
+		&uID, &email, &pwHash, &fullName, &avatar, &googleSub, &userCreatedAt,
+		&wID, &ownerID, &wsName, &wsKind, &role,
+	)
+	if err != nil {
+		return domain.Account{}, mapNotFound(err)
+	}
+	return domain.Account{
+		User: domain.User{
+			ID:           mustID(uID),
+			Email:        email,
+			Name:         fullName,
+			AvatarURL:    avatar,
+			GoogleSub:    googleSub,
+			PasswordHash: pwHash,
+			CreatedAt:    userCreatedAt.Time,
+		},
+		Workspace: domain.Workspace{
+			ID:          mustID(wID),
+			OwnerUserID: mustID(ownerID),
+			Name:        wsName,
+			Kind:        domain.Role(wsKind),
+		},
+		Role: domain.Role(role),
+	}, nil
+}
+
+func (s *Store) ListStaff(ctx context.Context, workspaceID id.ID) ([]domain.StaffMember, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, m.workspace_id, u.email::text, u.full_name, m.title, m.role::text, u.disabled_at, m.created_at
+		FROM tp_memberships m
+		JOIN tp_users u ON u.id = m.user_id
+		WHERE m.workspace_id = $1
+		  AND m.role = 'staff'::identity_role
+		ORDER BY m.created_at ASC
+	`, toUUID(workspaceID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.StaffMember, 0, domain.MaxStaffPerClinic)
+	for rows.Next() {
+		var (
+			uID, wID   pgtype.UUID
+			email      string
+			fullName   string
+			title      string
+			role       string
+			disabledAt pgtype.Timestamptz
+			createdAt  pgtype.Timestamptz
+		)
+		if err := rows.Scan(&uID, &wID, &email, &fullName, &title, &role, &disabledAt, &createdAt); err != nil {
+			return nil, err
+		}
+		var dis *time.Time
+		if disabledAt.Valid {
+			t := disabledAt.Time
+			dis = &t
+		}
+		out = append(out, domain.StaffMember{
+			ID:          mustID(uID),
+			WorkspaceID: mustID(wID),
+			Email:       email,
+			Name:        fullName,
+			Title:       title,
+			Role:        domain.Role(role),
+			DisabledAt:  dis,
+			CreatedAt:   createdAt.Time,
+		})
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreateStaff(ctx context.Context, params app.StaffCreateParams) (domain.StaffMember, error) {
+	var created domain.StaffMember
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var lockedID pgtype.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM tp_clinics WHERE id = $1 FOR UPDATE`, toUUID(params.WorkspaceID)).Scan(&lockedID); err != nil {
+			return mapNotFound(err)
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*)
+			FROM tp_memberships
+			WHERE workspace_id = $1 AND role = 'staff'::identity_role
+		`, toUUID(params.WorkspaceID)).Scan(&count); err != nil {
+			return err
+		}
+		if count >= params.MaxStaff {
+			return domain.ErrStaffLimitReached
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO tp_users (id, email, password_hash, full_name, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $5)
+		`, toUUID(params.UserID), params.Email, params.PasswordHash, params.FullName, toTimestamptz(params.CreatedAt)); err != nil {
+			return mapWrite(err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO tp_memberships (user_id, workspace_id, role, title, created_by, created_at)
+			VALUES ($1, $2, 'staff'::identity_role, $3, $4, $5)
+		`, toUUID(params.UserID), toUUID(params.WorkspaceID), params.Title, toUUID(params.CreatedBy), toTimestamptz(params.CreatedAt)); err != nil {
+			return mapWrite(err)
+		}
+		created = domain.StaffMember{
+			ID:          params.UserID,
+			WorkspaceID: params.WorkspaceID,
+			Email:       params.Email,
+			Name:        params.FullName,
+			Title:       params.Title,
+			Role:        domain.RoleStaff,
+			CreatedAt:   params.CreatedAt,
+		}
+		return nil
+	})
+	return created, err
+}
+
+func (s *Store) UpdateStaff(ctx context.Context, workspaceID, staffUserID id.ID, params app.StaffUpdateParams) (domain.StaffMember, error) {
+	var out domain.StaffMember
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1
+				FROM tp_memberships m
+				JOIN tp_clinics w ON w.id = m.workspace_id
+				WHERE m.workspace_id = $1
+				  AND m.user_id = $2
+				  AND m.role = 'staff'::identity_role
+				  AND w.owner_user_id <> $2
+			)
+		`, toUUID(workspaceID), toUUID(staffUserID)).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return errx.ErrNotFound
+		}
+
+		if params.FullName != nil {
+			if _, err := tx.Exec(ctx, `UPDATE tp_users SET full_name = $2, updated_at = $3 WHERE id = $1`,
+				toUUID(staffUserID), *params.FullName, toTimestamptz(params.UpdatedAt)); err != nil {
+				return mapWrite(err)
+			}
+		}
+		if params.PasswordHash != nil {
+			if _, err := tx.Exec(ctx, `UPDATE tp_users SET password_hash = $2, updated_at = $3 WHERE id = $1`,
+				toUUID(staffUserID), *params.PasswordHash, toTimestamptz(params.UpdatedAt)); err != nil {
+				return mapWrite(err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE tp_sessions SET revoked_at = COALESCE(revoked_at, $2) WHERE user_id = $1 AND revoked_at IS NULL`,
+				toUUID(staffUserID), toTimestamptz(params.UpdatedAt)); err != nil {
+				return err
+			}
+		}
+		if params.Disabled != nil {
+			if *params.Disabled {
+				if _, err := tx.Exec(ctx, `UPDATE tp_users SET disabled_at = COALESCE(disabled_at, $2), updated_at = $2 WHERE id = $1`,
+					toUUID(staffUserID), toTimestamptz(params.UpdatedAt)); err != nil {
+					return mapWrite(err)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE tp_sessions SET revoked_at = COALESCE(revoked_at, $2) WHERE user_id = $1 AND revoked_at IS NULL`,
+					toUUID(staffUserID), toTimestamptz(params.UpdatedAt)); err != nil {
+					return err
+				}
+			} else {
+				if _, err := tx.Exec(ctx, `UPDATE tp_users SET disabled_at = NULL, updated_at = $2 WHERE id = $1`,
+					toUUID(staffUserID), toTimestamptz(params.UpdatedAt)); err != nil {
+					return mapWrite(err)
+				}
+			}
+		}
+		if params.Title != nil {
+			if _, err := tx.Exec(ctx, `UPDATE tp_memberships SET title = $3 WHERE workspace_id = $1 AND user_id = $2`,
+				toUUID(workspaceID), toUUID(staffUserID), *params.Title); err != nil {
+				return mapWrite(err)
+			}
+		}
+
+		var (
+			uID, wID   pgtype.UUID
+			email      string
+			fullName   string
+			title      string
+			role       string
+			disabledAt pgtype.Timestamptz
+			createdAt  pgtype.Timestamptz
+		)
+		if err := tx.QueryRow(ctx, `
+			SELECT u.id, m.workspace_id, u.email::text, u.full_name, m.title, m.role::text, u.disabled_at, m.created_at
+			FROM tp_memberships m
+			JOIN tp_users u ON u.id = m.user_id
+			WHERE m.workspace_id = $1 AND m.user_id = $2
+		`, toUUID(workspaceID), toUUID(staffUserID)).Scan(&uID, &wID, &email, &fullName, &title, &role, &disabledAt, &createdAt); err != nil {
+			return mapNotFound(err)
+		}
+		var dis *time.Time
+		if disabledAt.Valid {
+			t := disabledAt.Time
+			dis = &t
+		}
+		out = domain.StaffMember{
+			ID:          mustID(uID),
+			WorkspaceID: mustID(wID),
+			Email:       email,
+			Name:        fullName,
+			Title:       title,
+			Role:        domain.Role(role),
+			DisabledAt:  dis,
+			CreatedAt:   createdAt.Time,
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *Store) DeleteStaff(ctx context.Context, workspaceID, staffUserID id.ID, now time.Time) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1
+				FROM tp_memberships m
+				JOIN tp_clinics w ON w.id = m.workspace_id
+				WHERE m.workspace_id = $1
+				  AND m.user_id = $2
+				  AND m.role = 'staff'::identity_role
+				  AND w.owner_user_id <> $2
+			)
+		`, toUUID(workspaceID), toUUID(staffUserID)).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return errx.ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE tp_sessions SET revoked_at = COALESCE(revoked_at, $2)
+			WHERE user_id = $1 AND revoked_at IS NULL
+		`, toUUID(staffUserID), toTimestamptz(now)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tp_users WHERE id = $1`, toUUID(staffUserID)); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
 func (s *Store) FindByEmail(ctx context.Context, email string) (domain.Account, error) {
 	row, err := s.q.IdentityFindAccountByEmail(ctx, email)
 	if err != nil {

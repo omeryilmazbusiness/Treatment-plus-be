@@ -126,6 +126,7 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 			count(*) FILTER (WHERE cs.plan_id IS NOT NULL AND cs.plan_id NOT IN ('free_trial', 'free_zero')
 				AND NOT (cs.status IN ('active', 'trialing') AND cs.current_period_end > $1))
 		FROM tp_memberships m
+		JOIN tp_clinics w ON w.id = m.workspace_id AND w.owner_user_id = m.user_id
 		LEFT JOIN tp_clinic_subscriptions cs ON cs.workspace_id = m.workspace_id
 		WHERE m.role <> 'admin'
 	`, now).Scan(&o.FreeUsers, &o.PaidUsers, &o.ExpiredSubscription)

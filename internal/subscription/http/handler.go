@@ -38,10 +38,10 @@ func (h *Handler) Register(r chi.Router) {
 		r.Get("/subscriptions/addons", h.listAddons)
 		r.Get("/subscriptions/whatsapp", h.getSalesWhatsApp)
 		r.Get("/subscriptions/current", h.forbidAdmin(h.getCurrentSubscription))
-		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.selfServiceDisabled))
-		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.selfServiceDisabled))
-		r.Post("/subscriptions/addons", h.forbidAdmin(h.selfServiceDisabled))
-		r.Post("/subscriptions/cancel", h.forbidAdmin(h.cancelSubscription))
+		r.Post("/subscriptions/subscribe", h.forbidAdmin(h.forbidStaff(h.selfServiceDisabled)))
+		r.Post("/subscriptions/change-tier", h.forbidAdmin(h.forbidStaff(h.selfServiceDisabled)))
+		r.Post("/subscriptions/addons", h.forbidAdmin(h.forbidStaff(h.selfServiceDisabled)))
+		r.Post("/subscriptions/cancel", h.forbidAdmin(h.forbidStaff(h.cancelSubscription)))
 	})
 }
 
@@ -49,6 +49,16 @@ func (h *Handler) forbidAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctxkey.Role(r.Context()) == "admin" {
 			httpx.WriteError(w, errx.New("admin_has_no_subscription", "admin accounts have no subscription", errx.ErrForbidden))
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *Handler) forbidStaff(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ctxkey.Role(r.Context()) == "staff" {
+			httpx.WriteError(w, errx.New("owner_required", "only the clinic owner can manage subscriptions", errx.ErrForbidden))
 			return
 		}
 		next(w, r)

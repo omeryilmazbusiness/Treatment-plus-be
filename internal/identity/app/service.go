@@ -97,6 +97,21 @@ type Service struct {
 	gate        UserGate
 	google      GoogleTokenVerifier
 	clinicNames ClinicNameChecker
+	staff       StaffStore
+	tokens      TokenCacheInvalidator
+}
+
+// WithStaffStore configures clinic staff persistence. If unset, the service
+// falls back to type-asserting the AccountLookup store when it implements StaffStore.
+func (s *Service) WithStaffStore(st StaffStore) *Service {
+	s.staff = st
+	return s
+}
+
+// WithTokenInvalidator evicts cached auth verdicts when a staff account is disabled or deleted.
+func (s *Service) WithTokenInvalidator(inv TokenCacheInvalidator) *Service {
+	s.tokens = inv
+	return s
 }
 
 // WithUserGate lets admins suspend accounts: suspended users cannot log in or refresh.
@@ -299,7 +314,7 @@ func (s *Service) AcceptTerms(ctx context.Context, in AcceptTermsInput) (domain.
 	if err != nil {
 		return domain.TermsStatus{}, err
 	}
-	account, err := s.lookup.FindByWorkspaceID(ctx, workspaceID)
+	account, err := s.findActorAccount(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
 			return domain.TermsStatus{}, errx.ErrUnauthenticated
@@ -688,7 +703,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (AuthResult, e
 		return AuthResult{}, err
 	}
 
-	account, err := s.lookup.FindByWorkspaceID(ctx, sess.ClinicID)
+	account, err := s.lookup.FindByUserAndWorkspace(ctx, sess.UserID, sess.ClinicID)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
 			return AuthResult{}, errx.ErrUnauthenticated
@@ -740,7 +755,7 @@ func (s *Service) GetWorkspace(ctx context.Context, requested id.ID) (AccountVie
 		}
 		return AccountView{}, err
 	}
-	account, err := s.lookup.FindByWorkspaceID(ctx, requested)
+	account, err := s.findActorAccount(ctx, requested)
 	if err != nil {
 		if errors.Is(err, errx.ErrNotFound) {
 			return AccountView{}, errx.ErrForbidden
@@ -849,4 +864,231 @@ func workspaceFromCtx(ctx context.Context) (id.ID, error) {
 		return id.ID{}, errx.ErrUnauthenticated
 	}
 	return parsed, nil
+}
+
+func userFromCtx(ctx context.Context) (id.ID, error) {
+	raw := ctxkey.UserID(ctx)
+	if raw == "" {
+		return id.ID{}, errx.ErrUnauthenticated
+	}
+	parsed, err := id.Parse(raw)
+	if err != nil {
+		return id.ID{}, errx.ErrUnauthenticated
+	}
+	return parsed, nil
+}
+
+func (s *Service) findActorAccount(ctx context.Context, workspaceID id.ID) (domain.Account, error) {
+	if rawUser := ctxkey.UserID(ctx); rawUser != "" {
+		if uid, err := id.Parse(rawUser); err == nil && !uid.IsZero() {
+			return s.lookup.FindByUserAndWorkspace(ctx, uid, workspaceID)
+		}
+	}
+	return s.lookup.FindByWorkspaceID(ctx, workspaceID)
+}
+
+func (s *Service) staffStore() (StaffStore, error) {
+	if s.staff != nil {
+		return s.staff, nil
+	}
+	if st, ok := s.lookup.(StaffStore); ok {
+		return st, nil
+	}
+	return nil, errx.New("staff_unsupported", "staff management is not configured", errx.ErrInvalid)
+}
+
+func (s *Service) requireClinicOwner(ctx context.Context) (userID id.ID, workspaceID id.ID, err error) {
+	workspaceID, err = workspaceFromCtx(ctx)
+	if err != nil {
+		return id.ID{}, id.ID{}, err
+	}
+	userID, err = userFromCtx(ctx)
+	if err != nil {
+		return id.ID{}, id.ID{}, err
+	}
+	role := domain.Role(strings.ToLower(strings.TrimSpace(ctxkey.Role(ctx))))
+	if role != domain.RoleClinic {
+		return id.ID{}, id.ID{}, errx.New("owner_required", "only the clinic owner can manage staff", errx.ErrForbidden)
+	}
+	ws, err := s.visible.GetVisible(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, errx.ErrNotFound) {
+			return id.ID{}, id.ID{}, errx.ErrForbidden
+		}
+		return id.ID{}, id.ID{}, err
+	}
+	if !ws.OwnerUserID.IsZero() && ws.OwnerUserID != userID {
+		return id.ID{}, id.ID{}, errx.New("owner_required", "only the clinic owner can manage staff", errx.ErrForbidden)
+	}
+	return userID, workspaceID, nil
+}
+
+// StaffListView is returned by ListStaff with current staff members and clinic quota.
+type StaffListView struct {
+	Members []domain.StaffMember
+	Count   int
+	Max     int
+}
+
+type CreateStaffInput struct {
+	Name     string
+	Email    string
+	Password string
+	Title    string
+}
+
+type UpdateStaffInput struct {
+	Name     *string
+	Title    *string
+	Password *string
+	Disabled *bool
+}
+
+func (s *Service) ListStaff(ctx context.Context) (StaffListView, error) {
+	_, workspaceID, err := s.requireClinicOwner(ctx)
+	if err != nil {
+		return StaffListView{}, err
+	}
+	st, err := s.staffStore()
+	if err != nil {
+		return StaffListView{}, err
+	}
+	members, err := st.ListStaff(ctx, workspaceID)
+	if err != nil {
+		return StaffListView{}, fmt.Errorf("identity list staff: %w", err)
+	}
+	if members == nil {
+		members = []domain.StaffMember{}
+	}
+	return StaffListView{
+		Members: members,
+		Count:   len(members),
+		Max:     domain.MaxStaffPerClinic,
+	}, nil
+}
+
+func (s *Service) CreateStaff(ctx context.Context, in CreateStaffInput) (domain.StaffMember, error) {
+	ownerID, workspaceID, err := s.requireClinicOwner(ctx)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	st, err := s.staffStore()
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	name, err := domain.NormalizeName(in.Name)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	email, err := domain.NormalizeEmail(in.Email)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	if err := domain.ValidatePassword(in.Password); err != nil {
+		return domain.StaffMember{}, err
+	}
+	title, err := domain.NormalizeTitle(in.Title)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+
+	if _, err := s.lookup.FindByEmail(ctx, email); err == nil {
+		return domain.StaffMember{}, errx.New("email_taken", "email already registered", errx.ErrConflict)
+	} else if !errors.Is(err, errx.ErrNotFound) {
+		return domain.StaffMember{}, fmt.Errorf("identity create staff: lookup email: %w", err)
+	}
+
+	hash, err := s.hasher.Hash(in.Password)
+	if err != nil {
+		return domain.StaffMember{}, fmt.Errorf("identity create staff: hash password: %w", err)
+	}
+
+	member, err := st.CreateStaff(ctx, StaffCreateParams{
+		UserID:       id.New(),
+		WorkspaceID:  workspaceID,
+		CreatedBy:    ownerID,
+		Email:        email,
+		FullName:     name,
+		Title:        title,
+		PasswordHash: hash,
+		MaxStaff:     domain.MaxStaffPerClinic,
+		CreatedAt:    s.clock.Now(),
+	})
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	return member, nil
+}
+
+func (s *Service) UpdateStaff(ctx context.Context, staffUserID id.ID, in UpdateStaffInput) (domain.StaffMember, error) {
+	ownerID, workspaceID, err := s.requireClinicOwner(ctx)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	if staffUserID.IsZero() || staffUserID == ownerID {
+		return domain.StaffMember{}, errx.New("invalid_staff_id", "cannot modify clinic owner via staff endpoint", errx.ErrInvalid)
+	}
+	st, err := s.staffStore()
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+
+	params := StaffUpdateParams{
+		Disabled:  in.Disabled,
+		UpdatedAt: s.clock.Now(),
+	}
+	if in.Name != nil {
+		n, err := domain.NormalizeName(*in.Name)
+		if err != nil {
+			return domain.StaffMember{}, err
+		}
+		params.FullName = &n
+	}
+	if in.Title != nil {
+		t, err := domain.NormalizeTitle(*in.Title)
+		if err != nil {
+			return domain.StaffMember{}, err
+		}
+		params.Title = &t
+	}
+	if in.Password != nil && *in.Password != "" {
+		if err := domain.ValidatePassword(*in.Password); err != nil {
+			return domain.StaffMember{}, err
+		}
+		hash, err := s.hasher.Hash(*in.Password)
+		if err != nil {
+			return domain.StaffMember{}, fmt.Errorf("identity update staff: hash password: %w", err)
+		}
+		params.PasswordHash = &hash
+	}
+
+	member, err := st.UpdateStaff(ctx, workspaceID, staffUserID, params)
+	if err != nil {
+		return domain.StaffMember{}, err
+	}
+	if s.tokens != nil && in.Disabled != nil {
+		s.tokens.Forget(staffUserID)
+	}
+	return member, nil
+}
+
+func (s *Service) DeleteStaff(ctx context.Context, staffUserID id.ID) error {
+	ownerID, workspaceID, err := s.requireClinicOwner(ctx)
+	if err != nil {
+		return err
+	}
+	if staffUserID.IsZero() || staffUserID == ownerID {
+		return errx.New("invalid_staff_id", "cannot delete clinic owner via staff endpoint", errx.ErrInvalid)
+	}
+	st, err := s.staffStore()
+	if err != nil {
+		return err
+	}
+	if err := st.DeleteStaff(ctx, workspaceID, staffUserID, s.clock.Now()); err != nil {
+		return err
+	}
+	if s.tokens != nil {
+		s.tokens.Forget(staffUserID)
+	}
+	return nil
 }

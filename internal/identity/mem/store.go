@@ -3,6 +3,7 @@ package mem
 import (
 	"bytes"
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,8 +18,11 @@ import (
 
 type Store struct {
 	mu       sync.Mutex
-	accounts map[id.ID]domain.Account // workspace id
-	byEmail  map[string]id.ID
+	accounts map[id.ID]domain.Account // owner accounts keyed by workspace id
+	byUser   map[id.ID]domain.Account // all accounts (owner + staff) keyed by user id
+	byEmail  map[string]id.ID         // email -> user id
+	titles   map[id.ID]string         // staff user id -> title
+	disabled map[id.ID]*time.Time     // user id -> disabled_at
 	sessions map[id.ID]domain.Session
 	terms    map[id.ID][]domain.TermsAcceptance // user id -> acceptances
 }
@@ -26,7 +30,10 @@ type Store struct {
 func New() *Store {
 	return &Store{
 		accounts: make(map[id.ID]domain.Account),
+		byUser:   make(map[id.ID]domain.Account),
 		byEmail:  make(map[string]id.ID),
+		titles:   make(map[id.ID]string),
+		disabled: make(map[id.ID]*time.Time),
 		sessions: make(map[id.ID]domain.Session),
 		terms:    make(map[id.ID][]domain.TermsAcceptance),
 	}
@@ -53,14 +60,190 @@ func (s *Store) FindByWorkspaceID(_ context.Context, workspaceID id.ID) (domain.
 	return acc, nil
 }
 
+func (s *Store) FindByUserAndWorkspace(_ context.Context, userID, workspaceID id.ID) (domain.Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.byUser[userID]
+	if !ok || acc.Workspace.ID != workspaceID {
+		return domain.Account{}, errx.ErrNotFound
+	}
+	return acc, nil
+}
+
 func (s *Store) FindByEmail(_ context.Context, email string) (domain.Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	wid, ok := s.byEmail[email]
+	uid, ok := s.byEmail[email]
 	if !ok {
 		return domain.Account{}, errx.ErrNotFound
 	}
-	return s.accounts[wid], nil
+	acc, ok := s.byUser[uid]
+	if !ok {
+		return domain.Account{}, errx.ErrNotFound
+	}
+	return acc, nil
+}
+
+func (s *Store) IsUserDisabled(_ context.Context, userID id.ID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.byUser[userID]; !ok {
+		return true, nil
+	}
+	return s.disabled[userID] != nil, nil
+}
+
+func (s *Store) ListStaff(_ context.Context, workspaceID id.ID) ([]domain.StaffMember, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.StaffMember, 0, domain.MaxStaffPerClinic)
+	for _, acc := range s.byUser {
+		if acc.Workspace.ID == workspaceID && acc.Role == domain.RoleStaff {
+			var dis *time.Time
+			if t := s.disabled[acc.User.ID]; t != nil {
+				cp := *t
+				dis = &cp
+			}
+			out = append(out, domain.StaffMember{
+				ID:          acc.User.ID,
+				WorkspaceID: workspaceID,
+				Email:       acc.User.Email,
+				Name:        acc.User.Name,
+				Title:       s.titles[acc.User.ID],
+				Role:        domain.RoleStaff,
+				DisabledAt:  dis,
+				CreatedAt:   acc.User.CreatedAt,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+func (s *Store) CreateStaff(_ context.Context, params app.StaffCreateParams) (domain.StaffMember, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ownerAcc, ok := s.accounts[params.WorkspaceID]
+	if !ok {
+		return domain.StaffMember{}, errx.ErrNotFound
+	}
+	if _, exists := s.byEmail[params.Email]; exists {
+		return domain.StaffMember{}, errx.New("email_taken", "email already registered", errx.ErrConflict)
+	}
+	count := 0
+	for _, acc := range s.byUser {
+		if acc.Workspace.ID == params.WorkspaceID && acc.Role == domain.RoleStaff {
+			count++
+		}
+	}
+	if count >= params.MaxStaff {
+		return domain.StaffMember{}, domain.ErrStaffLimitReached
+	}
+	acc := domain.Account{
+		User: domain.User{
+			ID:           params.UserID,
+			Email:        params.Email,
+			Name:         params.FullName,
+			PasswordHash: params.PasswordHash,
+			CreatedAt:    params.CreatedAt,
+		},
+		Workspace: ownerAcc.Workspace,
+		Role:      domain.RoleStaff,
+	}
+	s.byUser[params.UserID] = acc
+	s.byEmail[params.Email] = params.UserID
+	s.titles[params.UserID] = params.Title
+	return domain.StaffMember{
+		ID:          params.UserID,
+		WorkspaceID: params.WorkspaceID,
+		Email:       params.Email,
+		Name:        params.FullName,
+		Title:       params.Title,
+		Role:        domain.RoleStaff,
+		CreatedAt:   params.CreatedAt,
+	}, nil
+}
+
+func (s *Store) UpdateStaff(_ context.Context, workspaceID, staffUserID id.ID, params app.StaffUpdateParams) (domain.StaffMember, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.byUser[staffUserID]
+	if !ok || acc.Workspace.ID != workspaceID || acc.Role != domain.RoleStaff {
+		return domain.StaffMember{}, errx.ErrNotFound
+	}
+	if params.FullName != nil {
+		acc.User.Name = *params.FullName
+	}
+	if params.PasswordHash != nil {
+		acc.User.PasswordHash = *params.PasswordHash
+		for k, sess := range s.sessions {
+			if sess.UserID == staffUserID && sess.RevokedAt == nil {
+				t := params.UpdatedAt
+				sess.RevokedAt = &t
+				s.sessions[k] = sess
+			}
+		}
+	}
+	if params.Title != nil {
+		s.titles[staffUserID] = *params.Title
+	}
+	if params.Disabled != nil {
+		if *params.Disabled {
+			if s.disabled[staffUserID] == nil {
+				t := params.UpdatedAt
+				s.disabled[staffUserID] = &t
+			}
+			for k, sess := range s.sessions {
+				if sess.UserID == staffUserID && sess.RevokedAt == nil {
+					t := params.UpdatedAt
+					sess.RevokedAt = &t
+					s.sessions[k] = sess
+				}
+			}
+		} else {
+			delete(s.disabled, staffUserID)
+		}
+	}
+	s.byUser[staffUserID] = acc
+	var dis *time.Time
+	if t := s.disabled[staffUserID]; t != nil {
+		cp := *t
+		dis = &cp
+	}
+	return domain.StaffMember{
+		ID:          acc.User.ID,
+		WorkspaceID: workspaceID,
+		Email:       acc.User.Email,
+		Name:        acc.User.Name,
+		Title:       s.titles[staffUserID],
+		Role:        domain.RoleStaff,
+		DisabledAt:  dis,
+		CreatedAt:   acc.User.CreatedAt,
+	}, nil
+}
+
+func (s *Store) DeleteStaff(_ context.Context, workspaceID, staffUserID id.ID, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.byUser[staffUserID]
+	if !ok || acc.Workspace.ID != workspaceID || acc.Role != domain.RoleStaff {
+		return errx.ErrNotFound
+	}
+	for k, sess := range s.sessions {
+		if sess.UserID == staffUserID && sess.RevokedAt == nil {
+			t := now
+			sess.RevokedAt = &t
+			s.sessions[k] = sess
+		}
+	}
+	delete(s.byEmail, acc.User.Email)
+	delete(s.byUser, staffUserID)
+	delete(s.titles, staffUserID)
+	delete(s.disabled, staffUserID)
+	delete(s.terms, staffUserID)
+	return nil
 }
 
 func (s *Store) IsClinicNameTaken(_ context.Context, excludeWorkspaceID id.ID, name string) (bool, error) {
@@ -115,6 +298,7 @@ func (s *Store) WithinTx(ctx context.Context, fn func(context.Context, app.Write
 	defer s.mu.Unlock()
 
 	accounts := cloneAccounts(s.accounts)
+	byUser := cloneAccounts(s.byUser)
 	byEmail := cloneIDs(s.byEmail)
 	sessions := cloneSessions(s.sessions)
 	terms := cloneTerms(s.terms)
@@ -122,6 +306,7 @@ func (s *Store) WithinTx(ctx context.Context, fn func(context.Context, app.Write
 	err := fn(ctx, &writeTx{store: s})
 	if err != nil {
 		s.accounts = accounts
+		s.byUser = byUser
 		s.byEmail = byEmail
 		s.sessions = sessions
 		s.terms = terms
@@ -138,27 +323,30 @@ func (t *writeTx) CreateAccount(_ context.Context, account domain.Account) error
 		return errx.New("email_taken", "email already registered", errx.ErrConflict)
 	}
 	t.store.accounts[account.Workspace.ID] = account
-	t.store.byEmail[account.User.Email] = account.Workspace.ID
+	t.store.byUser[account.User.ID] = account
+	t.store.byEmail[account.User.Email] = account.User.ID
 	return nil
 }
 
 func (t *writeTx) SaveGoogleProfile(_ context.Context, userID id.ID, googleSub, fullName, avatarURL string) error {
-	for wid, acc := range t.store.accounts {
-		if acc.User.ID == userID {
-			if googleSub != "" {
-				acc.User.GoogleSub = googleSub
-			}
-			if fullName != "" {
-				acc.User.Name = fullName
-			}
-			if avatarURL != "" {
-				acc.User.AvatarURL = avatarURL
-			}
-			t.store.accounts[wid] = acc
-			return nil
-		}
+	acc, ok := t.store.byUser[userID]
+	if !ok {
+		return errx.ErrNotFound
 	}
-	return errx.ErrNotFound
+	if googleSub != "" {
+		acc.User.GoogleSub = googleSub
+	}
+	if fullName != "" {
+		acc.User.Name = fullName
+	}
+	if avatarURL != "" {
+		acc.User.AvatarURL = avatarURL
+	}
+	t.store.byUser[userID] = acc
+	if ownerAcc, ok := t.store.accounts[acc.Workspace.ID]; ok && ownerAcc.User.ID == userID {
+		t.store.accounts[acc.Workspace.ID] = acc
+	}
+	return nil
 }
 
 func (t *writeTx) RecordTermsAcceptance(_ context.Context, acc domain.TermsAcceptance) error {

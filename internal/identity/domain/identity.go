@@ -18,11 +18,13 @@ import (
 )
 
 const (
-	NameMinRunes     = 2
-	NameMaxRunes     = 120
-	PasswordMinRunes = 8
-	PasswordMaxRunes = 128
-	RefreshSecretLen = 32
+	NameMinRunes      = 2
+	NameMaxRunes      = 120
+	TitleMaxRunes     = 80
+	PasswordMinRunes  = 8
+	PasswordMaxRunes  = 128
+	RefreshSecretLen  = 32
+	MaxStaffPerClinic = 2
 )
 
 type User struct {
@@ -48,7 +50,22 @@ type Membership struct {
 	UserID      id.ID
 	WorkspaceID id.ID
 	Role        Role
+	Title       string
 }
+
+// StaffMember represents a clinic employee created by the clinic owner.
+type StaffMember struct {
+	ID          id.ID
+	WorkspaceID id.ID
+	Email       string
+	Name        string
+	Title       string
+	Role        Role
+	DisabledAt  *time.Time
+	CreatedAt   time.Time
+}
+
+func (m StaffMember) Disabled() bool { return m.DisabledAt != nil }
 
 type Account struct {
 	User      User
@@ -96,6 +113,14 @@ func NormalizeName(name string) (string, error) {
 		return "", errx.New("invalid_name", "name must be 2–120 characters", errx.ErrInvalid)
 	}
 	return name, nil
+}
+
+func NormalizeTitle(title string) (string, error) {
+	title = strings.TrimSpace(collapseSpace(title))
+	if utf8.RuneCountInString(title) > TitleMaxRunes {
+		return "", errx.New("invalid_title", "title must be at most 80 characters", errx.ErrInvalid)
+	}
+	return title, nil
 }
 
 func NormalizeEmail(email string) (string, error) {
