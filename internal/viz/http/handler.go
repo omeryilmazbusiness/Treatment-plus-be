@@ -95,13 +95,20 @@ func (h *Handler) cinematicsJS(w http.ResponseWriter, _ *http.Request) {
 
 func (h *Handler) airotor(w http.ResponseWriter, r *http.Request) {
 	p := filepath.Join("internal", "viz", "player", "static", "airotor.glb")
-	if _, err := os.Stat(p); err != nil {
+	if _, err := os.Stat(p); err == nil {
+		w.Header().Set("Content-Type", "model/gltf-binary")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeFile(w, r, p)
+		return
+	}
+	if len(player.AirotorGLB) == 0 {
 		httpx.WriteError(w, errx.New("model_missing", "airotor.glb not found", errx.ErrNotFound))
 		return
 	}
 	w.Header().Set("Content-Type", "model/gltf-binary")
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeFile(w, r, p)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(player.AirotorGLB)
 }
 
 func (h *Handler) mouth(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +126,7 @@ func mouthCandidates() []string {
 	home := os.Getenv("HOME")
 	return []string{
 		os.Getenv("VIZ_MODEL"),
+		filepath.Join(".data", "viz", "mouth.glb"),
 		filepath.Join("internal", "viz", "player", "static", "mouth.glb"),
 		filepath.Join(home, "Desktop", "mouth.glb"),
 		filepath.Join(home, "Desktop", "General", "mouth.glb"),
@@ -157,7 +165,7 @@ func ensureMouthModel() (string, error) {
 	if url == "" {
 		url = defaultMouthURL
 	}
-	dst := filepath.Join("internal", "viz", "player", "static", "mouth.glb")
+	dst := filepath.Join(".data", "viz", "mouth.glb")
 	p, err := downloadMouth(url, dst)
 	if err != nil {
 		return "", err

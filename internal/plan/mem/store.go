@@ -174,6 +174,17 @@ func (s *Store) ReplaceVisits(ctx context.Context, wsID id.ID, planID id.ID, vis
 		return errx.ErrNotFound
 	}
 	row.visits = append([]domain.Visit(nil), visits...)
+	validVisits := make(map[id.ID]struct{}, len(visits))
+	for _, v := range visits {
+		validVisits[v.ID] = struct{}{}
+	}
+	for i := range row.items {
+		if row.items[i].VisitID != nil {
+			if _, exists := validVisits[*row.items[i].VisitID]; !exists {
+				row.items[i].VisitID = nil
+			}
+		}
+	}
 	row.plan.UpdatedAt = time.Now().UTC()
 	s.plans[planID] = row
 	return nil

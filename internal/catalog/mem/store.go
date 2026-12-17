@@ -72,22 +72,22 @@ func (s *Store) GetDiagnosis(ctx context.Context, wsID id.ID, diagID id.ID) (dom
 	return d, nil
 }
 
-func (s *Store) SaveDiagnosis(ctx context.Context, d domain.Diagnosis) error {
+func (s *Store) SaveDiagnosis(ctx context.Context, d domain.Diagnosis) (domain.Diagnosis, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := denyWrite(ctx, d.WorkspaceID); err != nil {
-		return err
+		return domain.Diagnosis{}, err
 	}
 	for idKey, existing := range s.diagnoses {
 		if existing.WorkspaceID == d.WorkspaceID && existing.Code == d.Code {
 			existing.Name = d.Name
 			existing.IsActive = d.IsActive
 			s.diagnoses[idKey] = existing
-			return nil
+			return existing, nil
 		}
 	}
 	s.diagnoses[d.ID] = d
-	return nil
+	return d, nil
 }
 
 func (s *Store) ListTreatments(ctx context.Context, wsID id.ID, includeInactive bool) ([]domain.Treatment, error) {
@@ -122,22 +122,22 @@ func (s *Store) GetTreatment(ctx context.Context, wsID id.ID, treatID id.ID) (do
 	return t, nil
 }
 
-func (s *Store) SaveTreatment(ctx context.Context, t domain.Treatment) error {
+func (s *Store) SaveTreatment(ctx context.Context, t domain.Treatment) (domain.Treatment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := denyWrite(ctx, t.WorkspaceID); err != nil {
-		return err
+		return domain.Treatment{}, err
 	}
 	for idKey, existing := range s.treatments {
 		if existing.WorkspaceID == t.WorkspaceID && existing.Code == t.Code {
 			existing.Name = t.Name
 			existing.IsActive = t.IsActive
 			s.treatments[idKey] = existing
-			return nil
+			return existing, nil
 		}
 	}
 	s.treatments[t.ID] = t
-	return nil
+	return t, nil
 }
 
 func (s *Store) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) error {

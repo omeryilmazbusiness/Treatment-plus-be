@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -29,7 +31,6 @@ import (
 	mediamem "github.com/treatment-plus/treatment-plus-be/internal/media/mem"
 	medias3 "github.com/treatment-plus/treatment-plus-be/internal/media/s3"
 	outputapp "github.com/treatment-plus/treatment-plus-be/internal/output/app"
-	outputdomain "github.com/treatment-plus/treatment-plus-be/internal/output/domain"
 	outputhttp "github.com/treatment-plus/treatment-plus-be/internal/output/http"
 	outputmem "github.com/treatment-plus/treatment-plus-be/internal/output/mem"
 	outputpdf "github.com/treatment-plus/treatment-plus-be/internal/output/pdf"
@@ -100,9 +101,11 @@ func (c *clinicSettingsAdapter) GetClinicSettings(ctx context.Context, wsID id.I
 		MapURL:      st.MapURL,
 		Intro:       st.Intro,
 		Legal:       st.Legal,
-		AboutText:   st.AboutText,
-		AboutKey:    st.AboutKey,
-		WelcomeBody: st.WelcomeBody,
+		AboutText:      st.AboutText,
+		AboutKey:       st.AboutKey,
+		CoordinatorKey: st.CoordinatorKey,
+		SmileKey:       st.SmileResultKey,
+		WelcomeBody:    st.WelcomeBody,
 		SignerName:  st.SignerName,
 		SignerTitle: st.SignerTitle,
 		Highlights:  toPlanStats(st.Highlights),
@@ -300,8 +303,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	}
 	mediaSvc := mediaapp.NewService(mediaStore)
 	outputPlanStore := outputpg.New(pool)
-	outputReader := &planPDFReaderAdapter{store: outputPlanStore, planSvc: planSvc}
-	outputSvc := outputapp.NewService(outputReader, outputpdf.NewRenderer(), mediaSvc, docStore, outputpdf.AwardJPEG())
+	outputSvc := outputapp.NewService(outputPlanStore, outputpdf.NewRenderer(), mediaSvc, docStore, outputpdf.AwardJPEG())
 	vizSvc := vizapp.NewService(&planVizAdapter{svc: planSvc})
 
 	shareStore := sharepg.New(pool)
@@ -330,7 +332,7 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 			clinichttp.NewHandler(clinicSvc, tokens),
 			cataloghttp.NewHandler(catalogSvc, tokens),
 			planhttp.NewHandler(planSvc, tokens),
-			mediahttp.NewHandler(mediaSvc, tokens),
+			mediahttp.NewHandler(mediaSvc, tokens).WithShareTokenVerifier(shareSvc.VerifyTokenForClinic),
 			outputhttp.NewHandler(outputSvc, tokens),
 			vizhttp.NewHandler(vizSvc, tokens),
 			sharehttp.NewHandler(shareSvc, tokens),
@@ -652,31 +654,6 @@ func (a *shareVizAdapter) GetVizPlaylist(ctx context.Context, clinicID, planID i
 	}, nil
 }
 
-type planPDFReaderAdapter struct {
-	store   *outputpg.Store
-	planSvc *planapp.Service
-}
-
-func (a *planPDFReaderAdapter) GetView(ctx context.Context, clinicID, planID id.ID) (outputdomain.PlanView, error) {
-	view, err := a.store.GetView(ctx, clinicID, planID)
-	if err == nil && len(view.Payload) > 0 {
-		return view, nil
-	}
-	// Fallback to live on-demand snapshot generation for draft or unfinalized plans
-	payload, snapErr := a.planSvc.BuildSnapshot(ctx, clinicID, planID)
-	if snapErr != nil {
-		if err != nil {
-			return outputdomain.PlanView{}, err
-		}
-		return outputdomain.PlanView{}, snapErr
-	}
-	return outputdomain.PlanView{
-		PlanID:   planID,
-		ClinicID: clinicID,
-		Payload:  payload,
-	}, nil
-}
-
 type sharePDFAdapter struct {
 	svc *outputapp.Service
 }
@@ -692,15 +669,37 @@ func (a *sharePDFAdapter) GetPlanPDF(ctx context.Context, clinicID, planID id.ID
 	return doc.Bytes, nil
 }
 
+type cachedSimURL struct {
+	url       string
+	expiresAt time.Time
+}
+
 type pdfSimulationURLAdapter struct {
 	shareSvc *shareapp.Service
+	mu       sync.Mutex
+	cache    map[string]cachedSimURL
 }
 
 func (a *pdfSimulationURLAdapter) ResolveSimulationURL(ctx context.Context, clinicID, planID id.ID) (string, error) {
+	key := clinicID.String() + ":" + planID.String()
+	now := time.Now().UTC()
+	a.mu.Lock()
+	if entry, ok := a.cache[key]; ok && now.Add(24*time.Hour).Before(entry.expiresAt) {
+		a.mu.Unlock()
+		return entry.url, nil
+	}
+	a.mu.Unlock()
+
 	res, err := a.shareSvc.CreateShareLinkWithScope(ctx, clinicID, planID, 0, sharedomain.ScopeVizOnly)
 	if err != nil {
 		return "", err
 	}
+	a.mu.Lock()
+	if a.cache == nil {
+		a.cache = make(map[string]cachedSimURL)
+	}
+	a.cache[key] = cachedSimURL{url: res.PublicURL, expiresAt: res.Link.ExpiresAt}
+	a.mu.Unlock()
 	return res.PublicURL, nil
 }
 

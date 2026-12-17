@@ -226,7 +226,7 @@ type UserFilter struct {
 }
 
 var (
-	userRoles           = map[string]bool{"clinic": true, "personal": true, "admin": true}
+	userRoles           = map[string]bool{"clinic": true, "personal": true, "staff": true, "admin": true}
 	userSorts           = map[string]bool{"created_at": true, "email": true, "name": true, "documents": true, "used": true}
 	accountSet          = map[string]bool{"active": true, "disabled": true}
 	complaintCategories = map[string]bool{"complaint": true, "bug": true, "suggestion": true, "billing": true, "general": true}
@@ -254,7 +254,7 @@ func (f UserFilter) Normalize() (UserFilter, error) {
 	f.Account = strings.ToLower(strings.TrimSpace(f.Account))
 	f.Sort = strings.ToLower(strings.TrimSpace(f.Sort))
 	if f.Role != "" && !userRoles[f.Role] {
-		return f, errx.New("invalid_role", "role must be clinic, personal or admin", errx.ErrInvalid)
+		return f, errx.New("invalid_role", "role must be clinic, personal, staff or admin", errx.ErrInvalid)
 	}
 	if f.SubStatus != "" {
 		if _, err := subdomain.ParseSubscriptionStatus(f.SubStatus); err != nil {
@@ -340,7 +340,7 @@ type SubscriptionPatch struct {
 // Apply returns the subscription after applying the patch. plan is the target plan when
 // the patch changes plans (nil otherwise).
 func (p SubscriptionPatch) Apply(cur subdomain.ClinicSubscription, plan *subdomain.SubscriptionPlan, now time.Time) (subdomain.ClinicSubscription, error) {
-	if plan != nil && plan.ID != cur.PlanID {
+	if plan != nil && (plan.ID != cur.PlanID || !cur.IsActive(now)) {
 		cur.PlanID = plan.ID
 		cur.Plan = *plan
 		cur.Status = subdomain.StatusActive

@@ -176,7 +176,7 @@ func (s ClinicSubscription) AllowsKind(kind string) bool {
 // capped at CurrentPeriodEnd when the subscription period ends sooner.
 func (s ClinicSubscription) UsagePeriodEnd() time.Time {
 	end := s.UsagePeriodStart.AddDate(0, 1, 0)
-	if !s.CurrentPeriodEnd.IsZero() && s.CurrentPeriodEnd.Before(end) {
+	if !s.CurrentPeriodEnd.IsZero() && s.CurrentPeriodEnd.After(s.UsagePeriodStart) && s.CurrentPeriodEnd.Before(end) {
 		return s.CurrentPeriodEnd
 	}
 	return end

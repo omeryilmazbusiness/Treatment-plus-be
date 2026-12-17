@@ -109,7 +109,14 @@ func (s *Store) GetAsset(ctx context.Context, workspaceID id.ID, key string) (do
 	}
 
 	cleanKey := strings.TrimPrefix(strings.TrimSpace(key), "/")
+	var assetID id.ID
+	if parts := strings.Split(cleanKey, "/"); len(parts) == 3 {
+		if parsed, err := id.Parse(parts[2]); err == nil {
+			assetID = parsed
+		}
+	}
 	return domain.Asset{
+		ID:          assetID,
 		WorkspaceID: workspaceID,
 		Key:         cleanKey,
 		Kind:        parseKind(cleanKey),

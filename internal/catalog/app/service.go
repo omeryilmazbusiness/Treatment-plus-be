@@ -41,10 +41,11 @@ func (s *Service) CreateDiagnosis(ctx context.Context, wsID id.ID, code, name st
 	if err := d.Validate(); err != nil {
 		return domain.Diagnosis{}, err
 	}
-	if err := s.store.SaveDiagnosis(ctx, d); err != nil {
+	saved, err := s.store.SaveDiagnosis(ctx, d)
+	if err != nil {
 		return domain.Diagnosis{}, err
 	}
-	return d, nil
+	return saved, nil
 }
 
 func (s *Service) UpdateDiagnosis(ctx context.Context, wsID id.ID, diagID id.ID, name *string, isActive *bool) (domain.Diagnosis, error) {
@@ -64,10 +65,11 @@ func (s *Service) UpdateDiagnosis(ctx context.Context, wsID id.ID, diagID id.ID,
 	if err := current.Validate(); err != nil {
 		return domain.Diagnosis{}, err
 	}
-	if err := s.store.SaveDiagnosis(ctx, current); err != nil {
+	saved, err := s.store.SaveDiagnosis(ctx, current)
+	if err != nil {
 		return domain.Diagnosis{}, err
 	}
-	return current, nil
+	return saved, nil
 }
 
 // Treatments
@@ -92,10 +94,11 @@ func (s *Service) CreateTreatment(ctx context.Context, wsID id.ID, code, name st
 	if err := t.Validate(); err != nil {
 		return domain.Treatment{}, err
 	}
-	if err := s.store.SaveTreatment(ctx, t); err != nil {
+	saved, err := s.store.SaveTreatment(ctx, t)
+	if err != nil {
 		return domain.Treatment{}, err
 	}
-	return t, nil
+	return saved, nil
 }
 
 func (s *Service) UpdateTreatment(ctx context.Context, wsID id.ID, treatID id.ID, name *string, isActive *bool) (domain.Treatment, error) {
@@ -115,10 +118,11 @@ func (s *Service) UpdateTreatment(ctx context.Context, wsID id.ID, treatID id.ID
 	if err := current.Validate(); err != nil {
 		return domain.Treatment{}, err
 	}
-	if err := s.store.SaveTreatment(ctx, current); err != nil {
+	saved, err := s.store.SaveTreatment(ctx, current)
+	if err != nil {
 		return domain.Treatment{}, err
 	}
-	return current, nil
+	return saved, nil
 }
 
 func (s *Service) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) error {

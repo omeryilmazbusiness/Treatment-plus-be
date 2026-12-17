@@ -2,7 +2,9 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -114,5 +116,93 @@ func TestMediaUploadAndReject(t *testing.T) {
 	r.ServeHTTP(pdfDelRec, pdfDel)
 	if pdfDelRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for pdfs prefix DELETE, got %d", pdfDelRec.Code)
+	}
+}
+
+func TestMediaPHIAccessControl(t *testing.T) {
+	clk := clock.System{}
+	jwtAuth, err := authn.NewJWT(config.Auth{JWTAccessSecret: "test-jwt-secret-min-32-bytes-long!", AccessTTL: 15 * time.Minute}, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := mediaapp.NewService(mediamem.New())
+	ws, user := id.New(), id.New()
+	otherWs, otherUser := id.New(), id.New()
+
+	r := chi.NewRouter()
+	r.Route("/v1", func(v1 chi.Router) {
+		mediahttp.NewHandler(svc, jwtAuth).WithShareTokenVerifier(func(_ context.Context, rawToken string, clinicID id.ID) error {
+			if rawToken == "valid-share-token" && clinicID == ws {
+				return nil
+			}
+			return errors.New("forbidden")
+		}).Register(v1)
+	})
+
+	tok, _, err := jwtAuth.Issue(user, ws, identitydomain.RoleClinic, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherTok, _, err := jwtAuth.Issue(otherUser, otherWs, identitydomain.RoleClinic, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Upload PHI xray image
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	fw, _ := w.CreateFormFile("file", "xray.jpg")
+	_, _ = fw.Write(append(jpegSOF, bytes.Repeat([]byte{0}, 64)...))
+	_ = w.WriteField("kind", "xray")
+	_ = w.Close()
+	upReq := httptest.NewRequest(http.MethodPost, "/v1/media", &body)
+	upReq.Header.Set("Authorization", "Bearer "+tok)
+	upReq.Header.Set("Content-Type", w.FormDataContentType())
+	upRec := httptest.NewRecorder()
+	r.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusCreated {
+		t.Fatalf("upload xray: %d %s", upRec.Code, upRec.Body.String())
+	}
+	var out map[string]any
+	_ = json.Unmarshal(upRec.Body.Bytes(), &out)
+	xrayKey, _ := out["key"].(string)
+
+	// 1. Unauthenticated GET -> 401
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/media/"+xrayKey, nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauth xray GET, got %d", rec.Code)
+	}
+
+	// 2. Other workspace JWT -> 403
+	req := httptest.NewRequest(http.MethodGet, "/v1/media/"+xrayKey, nil)
+	req.Header.Set("Authorization", "Bearer "+otherTok)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant xray GET, got %d", rec.Code)
+	}
+
+	// 3. Owning workspace JWT -> 200
+	req = httptest.NewRequest(http.MethodGet, "/v1/media/"+xrayKey, nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for owning workspace xray GET, got %d", rec.Code)
+	}
+
+	// 4. Valid share_token -> 200
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/media/"+xrayKey+"?share_token=valid-share-token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid share_token xray GET, got %d", rec.Code)
+	}
+
+	// 5. Invalid share_token -> 403
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/media/"+xrayKey+"?share_token=bad-token", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for invalid share_token xray GET, got %d", rec.Code)
 	}
 }

@@ -36,7 +36,7 @@ func (d *doc) drawArch(x, y, cell float64, teeth []string, find map[string]strin
 		case "implant":
 			fill = domain.RGB{R: 20, G: 184, B: 166}
 		case "crown":
-			fill = d.theme.Accent
+			fill = d.theme.Primary
 		case "bridge":
 			fill = domain.RGB{R: 99, G: 102, B: 241}
 		case "intact":

@@ -406,9 +406,7 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
                 %s
             </p>
             <div class="space-y-2 pt-2">
-                <button onclick="acceptPlan()" id="acceptBtn" class="w-full py-3.5 px-6 rounded-xl gradient-brand text-white font-bold text-sm shadow-lg shadow-cyan-500/25 hover:opacity-90 active:scale-[0.98] transition">
-                    %s
-                </button>
+                %s
                 <a href="/v1/public/plans/%s/pdf" download class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 transition">
                     <i data-lucide="file-down" class="w-4 h-4 text-cyan-400"></i> %s
                 </a>
@@ -476,11 +474,11 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 		renderWelcome(p.Plan.WelcomeLetter, p.Clinic.WelcomeBody, cp.WelcomeHeading),
 		escape(cp.StagesHeading), escape(cp.StagesSubtitle),
 		escape(fmt.Sprintf(cp.VisitCountFmt, len(p.Plan.Visits))),
-		renderVisitsHTML(p.Plan.Visits, p.Plan.Currency, cp),
+		renderVisitsHTML(p.Plan.Visits, p.Plan.Items, p.Plan.Currency, cp),
 		escape(cp.DoctorHeading), escape(p.Clinic.Doctor.Name), escape(p.Clinic.Doctor.Title),
 		renderDoctorBio(p.Clinic.Doctor.Bio),
 		escape(cp.ReadyHeading), escape(cp.ReadySubtitle),
-		acceptanceBtnText(p.Accepted, cp), escape(p.Token), escape(cp.DownloadPDFLabel),
+		renderAcceptanceButton(p.Clinic.CTA.EnableAcceptance, p.Accepted, cp), escape(p.Token), escape(cp.DownloadPDFLabel),
 		escape(cp.TotalInvestmentLbl), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
 		whatsAppFooter(p.Clinic.CTA.WhatsAppNumber),
 		string(dataJSON),
@@ -543,8 +541,43 @@ func renderDoctorBio(bio string) string {
 	return fmt.Sprintf(`<p class="text-xs text-gray-300 font-light leading-relaxed">%s</p>`, escape(bio))
 }
 
-func renderVisitsHTML(visits []app.SharedVisit, curr string, cp shareCopy) string {
-	if len(visits) == 0 {
+func renderAcceptanceButton(enabled, accepted bool, cp shareCopy) string {
+	if !enabled {
+		return ""
+	}
+	return fmt.Sprintf(`<button onclick="acceptPlan()" id="acceptBtn" class="w-full py-3.5 px-6 rounded-xl gradient-brand text-white font-bold text-sm shadow-lg shadow-cyan-500/25 hover:opacity-90 active:scale-[0.98] transition">%s</button>`, acceptanceBtnText(accepted, cp))
+}
+
+func renderItemRowHTML(item app.SharedItem, curr string, cp shareCopy) string {
+	teethBadge := ""
+	if len(item.Teeth) > 0 {
+		teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">%s</span>`, escape(fmt.Sprintf(cp.ToothBadgeFmt, strings.Join(item.Teeth, ", "))))
+	}
+	priceLabel := formatMoney(item.UnitPrice*int64(item.Quantity), curr)
+	if item.IsPackage {
+		priceLabel = "—"
+	}
+	return fmt.Sprintf(`
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/5 text-xs">
+                    <div class="space-y-0.5">
+                        <div class="flex items-center gap-2">
+                            <span class="font-semibold text-white">%s</span>
+                            %s
+                        </div>
+                        <p class="text-[11px] text-gray-400">%s</p>
+                    </div>
+                    <span class="font-bold text-cyan-400">%s</span>
+                </div>`, escape(item.TreatmentName), teethBadge, escape(fmt.Sprintf(cp.QuantityFmt, item.Quantity)), priceLabel)
+}
+
+func renderVisitsHTML(visits []app.SharedVisit, allItems []app.SharedItem, curr string, cp shareCopy) string {
+	var unassigned []app.SharedItem
+	for _, it := range allItems {
+		if it.VisitID == nil {
+			unassigned = append(unassigned, it)
+		}
+	}
+	if len(visits) == 0 && len(unassigned) == 0 {
 		return fmt.Sprintf(`<div class="p-6 rounded-2xl glass-card text-center text-sm text-gray-400">%s</div>`, escape(cp.EmptyVisits))
 	}
 	var sb strings.Builder
@@ -569,23 +602,16 @@ func renderVisitsHTML(visits []app.SharedVisit, curr string, cp shareCopy) strin
 		if len(v.Items) > 0 {
 			sb.WriteString(`<div class="space-y-2 pt-1">`)
 			for _, item := range v.Items {
-				teethBadge := ""
-				if len(item.Teeth) > 0 {
-					teethBadge = fmt.Sprintf(`<span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-mono">%s</span>`, escape(fmt.Sprintf(cp.ToothBadgeFmt, strings.Join(item.Teeth, ", "))))
-				}
-				sb.WriteString(fmt.Sprintf(`
-                <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/5 text-xs">
-                    <div class="space-y-0.5">
-                        <div class="flex items-center gap-2">
-                            <span class="font-semibold text-white">%s</span>
-                            %s
-                        </div>
-                        <p class="text-[11px] text-gray-400">%s</p>
-                    </div>
-                    <span class="font-bold text-cyan-400">%s</span>
-                </div>`, escape(item.TreatmentName), teethBadge, escape(fmt.Sprintf(cp.QuantityFmt, item.Quantity)), formatMoney(item.UnitPrice*int64(item.Quantity), curr)))
+				sb.WriteString(renderItemRowHTML(item, curr, cp))
 			}
 			sb.WriteString(`</div>`)
+		}
+		sb.WriteString(`</div>`)
+	}
+	if len(unassigned) > 0 {
+		sb.WriteString(`<div class="glass-card rounded-2xl p-4 space-y-2">`)
+		for _, item := range unassigned {
+			sb.WriteString(renderItemRowHTML(item, curr, cp))
 		}
 		sb.WriteString(`</div>`)
 	}

@@ -14,3 +14,6 @@ var JS []byte
 
 //go:embed static/cinematics.js
 var Cinematics []byte
+
+//go:embed static/airotor.glb
+var AirotorGLB []byte

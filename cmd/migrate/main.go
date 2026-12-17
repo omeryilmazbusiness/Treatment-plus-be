@@ -20,7 +20,7 @@ func main() {
 	command := flag.String("command", "up", "up|down|version")
 	flag.Parse()
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadDatabase()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config: %v\n", err)
 		os.Exit(1)

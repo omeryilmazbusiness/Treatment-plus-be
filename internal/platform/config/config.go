@@ -201,7 +201,37 @@ func (a *Auth) apply(local bool) error {
 	return nil
 }
 
-func (c Config) IsLocal() bool { return c.App.Env == "local" || c.App.Env == "test" }
+// LoadDatabase loads only App and Database settings (for standalone migration tools that do not need API auth secrets).
+func LoadDatabase() (Config, error) {
+	_ = godotenv.Load()
+	appEnv := env("APP_ENV", "local")
+	defaultDBURL := ""
+	if appEnv == "local" || appEnv == "dev" || appEnv == "test" {
+		defaultDBURL = "postgres://treatment:treatment@localhost:5434/treatment_plus?sslmode=disable"
+	}
+	cfg := Config{
+		App: App{
+			Env:       appEnv,
+			Version:   env("APP_VERSION", "0.0.0"),
+			LogLevel:  env("LOG_LEVEL", "info"),
+			LogFormat: env("LOG_FORMAT", "json"),
+		},
+		Database: Database{
+			URL:             env("DATABASE_URL", defaultDBURL),
+			MaxConns:        int32(envInt("DB_MAX_CONNS", 20)),
+			MinConns:        int32(envInt("DB_MIN_CONNS", 2)),
+			MaxConnLifetime: envDuration("DB_MAX_CONN_LIFETIME", 45*time.Minute),
+			MaxConnIdleTime: envDuration("DB_MAX_CONN_IDLE_TIME", 10*time.Minute),
+			AutoMigrate:     envBool("DB_AUTO_MIGRATE", true),
+		},
+	}
+	if cfg.Database.URL == "" {
+		return Config{}, fmt.Errorf("config: DATABASE_URL is required")
+	}
+	return cfg, nil
+}
+
+func (c Config) IsLocal() bool { return c.App.Env == "local" || c.App.Env == "dev" || c.App.Env == "test" }
 
 func env(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {

@@ -82,6 +82,15 @@ func (f *fakeStore) FindTargetByEmail(_ context.Context, email string) (app.Targ
 	}
 	return app.Target{}, errx.ErrNotFound
 }
+func (f *fakeStore) ListWorkspaceStaffIDs(_ context.Context, wsID id.ID) ([]id.ID, error) {
+	var out []id.ID
+	for _, t := range f.targets {
+		if t.WorkspaceID == wsID && t.Role == "staff" {
+			out = append(out, t.UserID)
+		}
+	}
+	return out, nil
+}
 func (f *fakeStore) SetUserDisabled(_ context.Context, uid id.ID, d bool, _ time.Time) error {
 	f.disabled[uid] = d
 	return nil

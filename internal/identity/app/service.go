@@ -516,6 +516,13 @@ func (s *Service) GoogleAuth(ctx context.Context, in GoogleAuthInput) (AuthResul
 		if err := s.ensureClinicNameAvailable(ctx, id.ID{}, workspaceName); err != nil {
 			if errors.Is(err, errx.ErrConflict) {
 				workspaceName = "Clinic Workspace"
+				if err2 := s.ensureClinicNameAvailable(ctx, id.ID{}, workspaceName); err2 != nil {
+					if errors.Is(err2, errx.ErrConflict) {
+						workspaceName = "Clinic Workspace " + id.New().String()[20:]
+					} else {
+						return AuthResult{}, err2
+					}
+				}
 			} else {
 				return AuthResult{}, err
 			}

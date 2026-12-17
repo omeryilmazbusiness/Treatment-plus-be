@@ -77,8 +77,12 @@ func (s *Service) CreateShareLinkWithScope(ctx context.Context, clinicID, planID
 
 	// Verify plan exists and belongs to this clinic before issuing a share link.
 	if s.plans != nil {
-		if _, err := s.plans.GetPlanForShare(ctx, clinicID, planID); err != nil {
+		plan, err := s.plans.GetPlanForShare(ctx, clinicID, planID)
+		if err != nil {
 			return ShareResult{}, err
+		}
+		if scope == domain.ScopeFull && plan.Status == "draft" {
+			return ShareResult{}, errx.New("plan_not_ready", "plan must be ready before creating a share link", errx.ErrInvalid)
 		}
 	}
 
@@ -287,7 +291,33 @@ func (s *Service) AcceptPlan(ctx context.Context, rawToken, signature, ip string
 		return errx.New("signature_too_long", "patient signature must be at most 200 characters", errx.ErrInvalid)
 	}
 	hash := domain.HashToken(rawToken)
+	if s.clinics != nil {
+		link, err := s.store.ResolveToken(ctx, hash)
+		if err != nil {
+			return err
+		}
+		clinicCtx := ctxkey.WithClinicID(ctx, link.ClinicID.String())
+		if clinic, err := s.clinics.GetClinicBrand(clinicCtx, link.ClinicID); err == nil && !clinic.CTA.EnableAcceptance {
+			return errx.New("acceptance_disabled", "digital plan acceptance is disabled by this clinic", errx.ErrForbidden)
+		}
+	}
 	return s.store.AcceptPlan(ctx, hash, signature, ip)
+}
+
+// VerifyTokenForClinic checks whether rawToken is a valid, active share link belonging to clinicID.
+func (s *Service) VerifyTokenForClinic(ctx context.Context, rawToken string, clinicID id.ID) error {
+	rawToken = strings.TrimSpace(rawToken)
+	if rawToken == "" || clinicID.IsZero() {
+		return errx.ErrForbidden
+	}
+	link, err := s.store.ResolveToken(ctx, domain.HashToken(rawToken))
+	if err != nil {
+		return errx.ErrForbidden
+	}
+	if link.ClinicID != clinicID {
+		return errx.ErrForbidden
+	}
+	return nil
 }
 
 func (s *Service) GetVizForToken(ctx context.Context, rawToken string) (SharedVizPlaylist, error) {

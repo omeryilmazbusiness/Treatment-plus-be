@@ -151,7 +151,7 @@ func DefaultSettings(workspaceID id.ID, name string) Settings {
 		Locale:      LocaleTR,
 		Currency:    money.TRY,
 		Palette:     PaletteNavy,
-		TemplateID:  TemplateClassicRibbon,
+		TemplateID:  TemplateKlinikMinimal,
 		ShowMotifs:  true,
 	}
 }

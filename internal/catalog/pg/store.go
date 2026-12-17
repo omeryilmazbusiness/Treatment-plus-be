@@ -85,27 +85,31 @@ func (s *Store) GetDiagnosis(ctx context.Context, wsID id.ID, diagID id.ID) (dom
 	return out, err
 }
 
-func (s *Store) SaveDiagnosis(ctx context.Context, d domain.Diagnosis) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) SaveDiagnosis(ctx context.Context, d domain.Diagnosis) (domain.Diagnosis, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
+		var savedID pgtype.UUID
+		err := tx.QueryRow(ctx, `
 			INSERT INTO tp_diagnoses (id, workspace_id, code, name, is_active)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (workspace_id, code) DO UPDATE SET
 				name = EXCLUDED.name,
 				is_active = EXCLUDED.is_active,
 				updated_at = now()
-		`, toUUID(d.ID), toUUID(d.WorkspaceID), d.Code, d.Name, d.IsActive)
+			RETURNING id, created_at, updated_at
+		`, toUUID(d.ID), toUUID(d.WorkspaceID), d.Code, d.Name, d.IsActive).Scan(&savedID, &d.CreatedAt, &d.UpdatedAt)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errx.ErrForbidden
+			}
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errx.ErrForbidden
-		}
+		d.ID = fromUUID(savedID)
 		return nil
 	})
+	return d, err
 }
 
 func (s *Store) ListTreatments(ctx context.Context, wsID id.ID, includeInactive bool) ([]domain.Treatment, error) {
@@ -169,27 +173,31 @@ func (s *Store) GetTreatment(ctx context.Context, wsID id.ID, treatID id.ID) (do
 	return out, err
 }
 
-func (s *Store) SaveTreatment(ctx context.Context, t domain.Treatment) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) SaveTreatment(ctx context.Context, t domain.Treatment) (domain.Treatment, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := rls.Apply(ctx, tx); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
+		var savedID pgtype.UUID
+		err := tx.QueryRow(ctx, `
 			INSERT INTO tp_treatments (id, workspace_id, code, name, is_active)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (workspace_id, code) DO UPDATE SET
 				name = EXCLUDED.name,
 				is_active = EXCLUDED.is_active,
 				updated_at = now()
-		`, toUUID(t.ID), toUUID(t.WorkspaceID), t.Code, t.Name, t.IsActive)
+			RETURNING id, created_at, updated_at
+		`, toUUID(t.ID), toUUID(t.WorkspaceID), t.Code, t.Name, t.IsActive).Scan(&savedID, &t.CreatedAt, &t.UpdatedAt)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errx.ErrForbidden
+			}
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errx.ErrForbidden
-		}
+		t.ID = fromUUID(savedID)
 		return nil
 	})
+	return t, err
 }
 
 func (s *Store) DeleteTreatment(ctx context.Context, wsID id.ID, treatID id.ID) error {

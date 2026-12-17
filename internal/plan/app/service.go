@@ -1037,7 +1037,7 @@ func snapshotClinic(st ClinicSettingsDTO) domain.ClinicSnapshot {
 		Name: st.Name, Slogan: st.Slogan, Phone: st.Phone, Email: st.Email, Website: st.Website,
 		Address: st.Address, Hours: st.Hours, Palette: st.Palette, Locale: st.Locale, Currency: st.Currency,
 		LogoKey: st.LogoKey, CoverKey: st.CoverKey, MapURL: st.MapURL, Intro: st.Intro, Legal: st.Legal,
-		AboutText: st.AboutText, AboutKey: st.AboutKey, WelcomeBody: st.WelcomeBody,
+		AboutText: st.AboutText, AboutKey: st.AboutKey, CoordinatorKey: st.CoordinatorKey, SmileKey: st.SmileKey, WelcomeBody: st.WelcomeBody,
 		SignerName: st.SignerName, SignerTitle: st.SignerTitle, Highlights: highlights,
 		Doctor: domain.ClinicDoctorSnapshot{
 			Name: st.Doctor.Name, Title: st.Doctor.Title, Subtitle: st.Doctor.Subtitle,
@@ -1129,11 +1129,17 @@ func moneyCurrency(raw string) (money.Currency, error) {
 // persistInlineXray uploads base64 data:image/* X-ray payloads to object storage (S3)
 // via MediaUploader so Postgres only stores the S3 key, matching logo/media handling.
 func (s *Service) persistInlineXray(ctx context.Context, wsID id.ID, sit domain.Situation) (domain.Situation, error) {
-	if s.media == nil {
+	raw := strings.TrimSpace(sit.XrayKey)
+	if raw == "" {
 		return sit, nil
 	}
-	raw := strings.TrimSpace(sit.XrayKey)
 	if !strings.HasPrefix(strings.ToLower(raw), "data:image/") {
+		if strings.Contains(raw, "/") && !isWorkspaceXrayKey(wsID, raw) {
+			return sit, errx.New("invalid_media", "xray key must belong to this workspace", errx.ErrForbidden)
+		}
+		return sit, nil
+	}
+	if s.media == nil {
 		return sit, nil
 	}
 	header, payload, ok := strings.Cut(raw, ",")

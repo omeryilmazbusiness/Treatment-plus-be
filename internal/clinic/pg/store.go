@@ -96,7 +96,7 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 		}
 		tpl, err := domain.ParseTemplateID(templateID)
 		if err != nil {
-			tpl = domain.TemplateClassicRibbon
+			tpl = domain.TemplateKlinikMinimal
 		}
 
 		out = domain.Settings{
@@ -141,9 +141,11 @@ func (s *Store) GetSettings(ctx context.Context, workspaceID id.ID) (domain.Sett
 }
 
 func (s *Store) SaveSettings(ctx context.Context, settings domain.Settings) error {
-	if settings.TemplateID == "" {
-		settings.TemplateID = domain.TemplateClassicRibbon
+	tpl, err := domain.ParseTemplateID(string(settings.TemplateID))
+	if err != nil {
+		return err
 	}
+	settings.TemplateID = tpl
 	if err := settings.Validate(); err != nil {
 		return err
 	}

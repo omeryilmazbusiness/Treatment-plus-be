@@ -127,7 +127,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			       p.snapshot_json, p.pdf_quota_charged_at, p.web_quota_charged_at, p.free_edits_used, p.created_at, p.updated_at,
 			       pat.name, pat.contact_encrypted, pat.country
 			FROM tp_plans p
-			LEFT JOIN tp_patients pat ON pat.id = p.patient_id
+			LEFT JOIN tp_patients pat ON pat.id = p.patient_id AND pat.workspace_id = p.workspace_id
 			WHERE p.workspace_id = $1
 			ORDER BY p.created_at DESC
 		`, toUUID(wsID))
@@ -197,6 +197,9 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 			out = append(out, pl)
 		}
 
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if len(out) > 0 {
 			planMap := make(map[id.ID]*domain.Plan, len(out))
 			for i := range out {
@@ -298,7 +301,7 @@ func (s *Store) ListPlans(ctx context.Context, wsID id.ID) ([]domain.Plan, error
 				return err
 			}
 		}
-		return rows.Err()
+		return nil
 	})
 	return out, err
 }

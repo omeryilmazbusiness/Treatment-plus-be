@@ -53,7 +53,9 @@ func (s *Store) FindByWorkspaceID(ctx context.Context, workspaceID id.ID) (domai
 		return domain.Account{}, mapNotFound(err)
 	}
 	acc := accountFrom(row)
-	s.hydrateUserProfile(ctx, &acc.User)
+	if err := s.hydrateUserProfile(ctx, &acc.User); err != nil {
+		return domain.Account{}, err
+	}
 	return acc, nil
 }
 
@@ -328,22 +330,26 @@ func (s *Store) FindByEmail(ctx context.Context, email string) (domain.Account, 
 		return domain.Account{}, mapNotFound(err)
 	}
 	acc := accountFrom(row)
-	s.hydrateUserProfile(ctx, &acc.User)
+	if err := s.hydrateUserProfile(ctx, &acc.User); err != nil {
+		return domain.Account{}, err
+	}
 	return acc, nil
 }
 
-func (s *Store) hydrateUserProfile(ctx context.Context, user *domain.User) {
+func (s *Store) hydrateUserProfile(ctx context.Context, user *domain.User) error {
 	var googleSub, fullName, avatarURL string
 	err := s.pool.QueryRow(ctx, `
 		SELECT google_sub, full_name, avatar_url
 		FROM tp_users
 		WHERE id = $1
 	`, toUUID(user.ID)).Scan(&googleSub, &fullName, &avatarURL)
-	if err == nil {
-		user.GoogleSub = googleSub
-		user.Name = fullName
-		user.AvatarURL = avatarURL
+	if err != nil {
+		return err
 	}
+	user.GoogleSub = googleSub
+	user.Name = fullName
+	user.AvatarURL = avatarURL
+	return nil
 }
 
 func (s *Store) GetLatestTermsAcceptance(ctx context.Context, userID id.ID) (domain.TermsAcceptance, error) {

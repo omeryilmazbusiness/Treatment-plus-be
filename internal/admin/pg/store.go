@@ -158,8 +158,12 @@ func (s *Store) Overview(ctx context.Context, now time.Time) (domain.Overview, e
 		return o, err
 	}
 
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_complaints WHERE status = 'open'`).Scan(&o.OpenComplaints)
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_patients`).Scan(&o.PatientsTotal)
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_complaints WHERE status = 'open'`).Scan(&o.OpenComplaints); err != nil {
+		return o, err
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM tp_patients`).Scan(&o.PatientsTotal); err != nil {
+		return o, err
+	}
 
 	activityRows, err := s.pool.Query(ctx, `
 		WITH days AS (
@@ -351,7 +355,7 @@ func (s *Store) ListUsers(ctx context.Context, f domain.UserFilter, now time.Tim
 		w.add("(u.email::text ILIKE ? OR w.name ILIKE ?)", likePattern(f.Query))
 	}
 	if f.Role == "clinic" {
-		w.addRaw("m.role <> 'admin'")
+		w.addRaw("m.role IN ('clinic', 'personal')")
 	} else if f.Role != "" {
 		w.add("m.role = ?::identity_role", f.Role)
 	}
@@ -422,7 +426,7 @@ func (s *Store) GetUser(ctx context.Context, userID id.ID, now time.Time) (domai
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return d, err
 	}
-	docs, err := s.listUserRecentDocuments(ctx, userID, 20)
+	docs, err := s.listUserRecentDocuments(ctx, u.WorkspaceID, 20)
 	if err != nil {
 		return d, err
 	}
@@ -469,6 +473,28 @@ func (s *Store) SetUserDisabled(ctx context.Context, userID id.ID, disabled bool
 		return errx.New("user_not_found", "user not found", errx.ErrNotFound)
 	}
 	return nil
+}
+
+func (s *Store) ListWorkspaceStaffIDs(ctx context.Context, workspaceID id.ID) ([]id.ID, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.user_id
+		FROM tp_memberships m
+		WHERE m.workspace_id = $1
+		  AND m.role = 'staff'::identity_role
+	`, toUUID(workspaceID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []id.ID
+	for rows.Next() {
+		var uID pgtype.UUID
+		if err := rows.Scan(&uID); err != nil {
+			return nil, err
+		}
+		out = append(out, fromUUID(uID))
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) SetPasswordHash(ctx context.Context, userID id.ID, hash string, _ time.Time) error {
@@ -728,16 +754,16 @@ func (s *Store) SaveSubscription(ctx context.Context, sub subdomain.ClinicSubscr
 
 // ---------------------------------------------------------------- documents
 
-func (s *Store) listUserRecentDocuments(ctx context.Context, userID id.ID, limit int) ([]domain.Document, error) {
+func (s *Store) listUserRecentDocuments(ctx context.Context, workspaceID id.ID, limit int) ([]domain.Document, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.id, p.workspace_id, u.email::text, w.name, p.title, p.kind, p.status, p.currency,
 		       p.totals_grand, p.created_at, p.updated_at
 		FROM tp_plans p
 		JOIN tp_clinics w ON w.id = p.workspace_id
 		JOIN tp_users u ON u.id = w.owner_user_id
-		WHERE w.owner_user_id = $1
+		WHERE p.workspace_id = $1
 		ORDER BY p.created_at DESC, p.id DESC
-		LIMIT $2`, toUUID(userID), limit)
+		LIMIT $2`, toUUID(workspaceID), limit)
 	if err != nil {
 		return nil, err
 	}

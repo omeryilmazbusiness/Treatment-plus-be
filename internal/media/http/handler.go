@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	identitydomain "github.com/treatment-plus/treatment-plus-be/internal/identity/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/media/app"
 	"github.com/treatment-plus/treatment-plus-be/internal/media/domain"
 	"github.com/treatment-plus/treatment-plus-be/internal/platform/authn"
@@ -17,13 +19,21 @@ import (
 	"github.com/treatment-plus/treatment-plus-be/internal/shared/id"
 )
 
+type ShareTokenVerifier func(ctx context.Context, rawToken string, clinicID id.ID) error
+
 type Handler struct {
-	svc  *app.Service
-	auth *authn.JWT
+	svc           *app.Service
+	auth          *authn.JWT
+	shareVerifier ShareTokenVerifier
 }
 
 func NewHandler(svc *app.Service, auth *authn.JWT) *Handler {
 	return &Handler{svc: svc, auth: auth}
+}
+
+func (h *Handler) WithShareTokenVerifier(fn ShareTokenVerifier) *Handler {
+	h.shareVerifier = fn
+	return h
 }
 
 func (h *Handler) Register(r chi.Router) {
@@ -58,9 +68,16 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, errx.New("invalid_key", "invalid workspace id in key", errx.ErrInvalid))
 		return
 	}
-	if _, err := domain.ValidateKey(wsID, key); err != nil {
+	kind, err := domain.ValidateKey(wsID, key)
+	if err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if kind.IsPHI() && h.auth != nil {
+		if err := h.authorizePHI(r, wsID); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
 	}
 
 	ctx := ctxkey.WithClinicID(r.Context(), wsID.String())
@@ -138,8 +155,13 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, errx.New("invalid_key", "media key required", errx.ErrInvalid))
 		return
 	}
-	if _, err := domain.ValidateKey(wsID, key); err != nil {
+	kind, err := domain.ValidateKey(wsID, key)
+	if err != nil {
 		httpx.WriteError(w, errx.ErrForbidden)
+		return
+	}
+	if ctxkey.Role(r.Context()) == "staff" && !kind.IsPHI() {
+		httpx.WriteError(w, errx.New("owner_only", "only the clinic owner can delete clinic branding media", errx.ErrForbidden))
 		return
 	}
 	if err := h.svc.Delete(r.Context(), wsID, key); err != nil {
@@ -147,6 +169,36 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) authorizePHI(r *http.Request, wsID id.ID) error {
+	// 1. Check Bearer JWT (header or query fallback for <img> elements).
+	rawJWT := ""
+	if hdr := strings.TrimSpace(r.Header.Get("Authorization")); len(hdr) > 7 && strings.EqualFold(hdr[:7], "Bearer ") {
+		rawJWT = strings.TrimSpace(hdr[7:])
+	} else if q := strings.TrimSpace(r.URL.Query().Get("access_token")); q != "" {
+		rawJWT = q
+	}
+	if rawJWT != "" {
+		p, err := h.auth.ParseAccess(rawJWT)
+		if err != nil {
+			return errx.ErrUnauthenticated
+		}
+		if p.Role == identitydomain.RoleAdmin || p.WorkspaceID == wsID {
+			return nil
+		}
+		return errx.ErrForbidden
+	}
+
+	// 2. Check active share link token for patient-facing presentations.
+	if shareTok := strings.TrimSpace(r.URL.Query().Get("share_token")); shareTok != "" && h.shareVerifier != nil {
+		if err := h.shareVerifier(r.Context(), shareTok, wsID); err == nil {
+			return nil
+		}
+		return errx.ErrForbidden
+	}
+
+	return errx.ErrUnauthenticated
 }
 
 func workspaceID(r *http.Request) (id.ID, error) {

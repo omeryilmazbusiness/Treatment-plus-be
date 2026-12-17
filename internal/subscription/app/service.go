@@ -467,8 +467,8 @@ func (s *Service) RecordPDFUsage(ctx context.Context, clinicID id.ID) error {
 	return s.RecordPlanUsage(ctx, clinicID)
 }
 
-// CanCreateWebPresentation verifies that the clinic has an active subscription, tier access,
-// and remaining monthly web presentation quota.
+// CanCreateWebPresentation verifies that the clinic has an active subscription and tier access
+// for interactive web presentations (per-document credit is enforced when locking the plan).
 func (s *Service) CanCreateWebPresentation(ctx context.Context, clinicID id.ID) error {
 	if clinicID.IsZero() {
 		return errx.New("invalid_clinic_id", "clinic id is required", errx.ErrInvalid)

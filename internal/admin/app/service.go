@@ -143,11 +143,39 @@ func (s *Service) SetUserDisabled(ctx context.Context, userID id.ID, disabled bo
 	if s.guard != nil {
 		s.guard.Forget(userID)
 	}
+	affectedStaff := 0
+	if target.Role == string(identitydomain.RoleClinic) || target.Role == string(identitydomain.RolePersonal) {
+		staffIDs, err := s.store.ListWorkspaceStaffIDs(ctx, target.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		for _, staffID := range staffIDs {
+			if staffID == userID {
+				continue
+			}
+			if err := s.store.SetUserDisabled(ctx, staffID, disabled, now); err != nil {
+				return err
+			}
+			if disabled {
+				if err := s.store.RevokeSessions(ctx, staffID, now); err != nil {
+					return err
+				}
+			}
+			if s.guard != nil {
+				s.guard.Forget(staffID)
+			}
+			affectedStaff++
+		}
+	}
 	action := "user.reactivate"
 	if disabled {
 		action = "user.suspend"
 	}
-	s.audit(ctx, actor, action, &userID, map[string]any{"email": target.Email})
+	meta := map[string]any{"email": target.Email}
+	if affectedStaff > 0 {
+		meta["affected_staff_count"] = affectedStaff
+	}
+	s.audit(ctx, actor, action, &userID, meta)
 	return nil
 }
 
@@ -266,7 +294,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID id.ID, in Updat
 	var before any
 	if !isNew {
 		before = domain.NewSubscriptionInfo(cur, now)
-		if plan == nil {
+		if plan == nil || (plan.ID == cur.PlanID && cur.IsActive(now)) {
 			cur, _ = cur.RollUsage(now)
 		}
 	}

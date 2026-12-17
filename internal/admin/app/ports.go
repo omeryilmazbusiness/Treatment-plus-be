@@ -42,6 +42,7 @@ type Store interface {
 	FindTarget(ctx context.Context, userID id.ID) (Target, error)
 	FindTargetByEmail(ctx context.Context, email string) (Target, error)
 	SetUserDisabled(ctx context.Context, userID id.ID, disabled bool, at time.Time) error
+	ListWorkspaceStaffIDs(ctx context.Context, workspaceID id.ID) ([]id.ID, error)
 	SetPasswordHash(ctx context.Context, userID id.ID, hash string, at time.Time) error
 	RevokeSessions(ctx context.Context, userID id.ID, at time.Time) error
 

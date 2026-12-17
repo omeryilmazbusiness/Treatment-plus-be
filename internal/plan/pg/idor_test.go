@@ -104,7 +104,7 @@ func TestPlan_FullLifecycleAndTenantIsolation(t *testing.T) {
 	// Services setup
 	clinicStore := clinicpg.New(pool)
 	clinicSvc := clinicapp.NewService(clinicStore)
-	name := "Alpha Diş Kliniği"
+	name := "PlanTest" + suffix[len(suffix)-10:] + " Diş"
 	phone := "+90 532 000 1122"
 	if _, err := clinicSvc.UpdateSettings(ctxA, wsAID, clinicapp.UpdateSettingsInput{
 		Name:  &name,
