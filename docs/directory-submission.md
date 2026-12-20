@@ -11,7 +11,7 @@ Submit at https://claude.ai/directory/manage -> Submit new -> MCP connector (pai
 - Description: Treatment Plus lets dental clinic owners create patient treatment plans from a conversation. Claude reads the clinic's treatment catalogue and prices, drafts a plan for a patient (free), finalizes it after explicit confirmation (uses one of the clinic's own plan credits) and creates a patient-facing share link. The connector cannot add, buy or change credits or billing, and has daily caps.
 - Documentation URL: https://www.treatment-plus.com/claude
 - Privacy policy URL: https://www.treatment-plus.com/privacy
-- Support contact: <FILL: support e-mail>
+- Support contact: treatmentplus.info@gmail.com
 - Icon: https://www.treatment-plus.com/icon.png (square; replace with a 512px logo if available)
 
 ## Use cases / examples
