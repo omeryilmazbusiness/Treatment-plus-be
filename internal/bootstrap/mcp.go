@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/url"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -34,9 +36,28 @@ func mcpPolicy(cfg config.MCP) mcpdomain.RedirectPolicy {
 	return mcpdomain.RedirectPolicy{AllowedHosts: cfg.RedirectHosts, AllowLoopback: cfg.AllowLoopback}
 }
 
+// defaultPublicURL is used when neither MCP_PUBLIC_URL nor APP_URL is a usable http(s) origin.
+const defaultPublicURL = "https://www.treatment-plus.com"
+
+// mcpPublicURL picks the origin Claude connects to and validates it, because OAuth metadata with a
+// malformed origin (e.g. a typo in APP_URL) would make the connector unusable.
+func mcpPublicURL(cfg config.Config) string {
+	for _, cand := range []string{cfg.MCP.PublicURL, cfg.App.URL} {
+		cand = trimSlash(strings.TrimSpace(cand))
+		u, err := url.Parse(cand)
+		if err != nil || u.Host == "" || u.Path != "" {
+			continue
+		}
+		if u.Scheme == "https" || (u.Scheme == "http" && cfg.IsLocal()) {
+			return cand
+		}
+	}
+	return defaultPublicURL
+}
+
 func mcpConfig(cfg config.Config) mcpapp.Config {
 	return mcpapp.Config{
-		Resource:         trimSlash(cfg.App.URL) + "/mcp",
+		Resource:         mcpPublicURL(cfg) + "/mcp",
 		Redirects:        mcpPolicy(cfg.MCP),
 		DailyDraftCap:    cfg.MCP.DailyDraftCap,
 		DailyFinalizeCap: cfg.MCP.DailyFinalizeCap,
@@ -284,5 +305,5 @@ func buildMCP(cfg config.Config, log *slog.Logger, store mcpapp.Store, auth mcpa
 	tools := mcpapp.NewTools(oauth, &mcpPlanAdapter{svc: planSvc, sub: subSvc, settings: &clinicSettingsAdapter{svc: clinicSvc}}, &mcpCatalogAdapter{svc: catalogSvc},
 		&mcpStatusAdapter{svc: subSvc}, &mcpShareAdapter{svc: shareSvc}, deps.clk)
 	log.Info("mcp connector enabled", "resource", mcpConfig(cfg).Resource)
-	return mcphttp.NewHandler(oauth, tools, deps.jwt, cfg.App.URL, cfg.MCP.ExtraOrigins, log)
+	return mcphttp.NewHandler(oauth, tools, deps.jwt, mcpPublicURL(cfg), cfg.MCP.ExtraOrigins, log)
 }

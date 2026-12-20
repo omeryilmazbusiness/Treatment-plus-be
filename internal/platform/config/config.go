@@ -32,6 +32,7 @@ type App struct {
 // MCP configures the Claude (Model Context Protocol) connector.
 type MCP struct {
 	Enabled          bool
+	PublicURL        string // public https origin Claude connects to; falls back to APP_URL
 	RedirectHosts    []string // https hosts allowed as OAuth redirect targets
 	AllowLoopback    bool     // http://localhost redirects (local development only)
 	DailyDraftCap    int
@@ -175,6 +176,7 @@ func Load() (Config, error) {
 		},
 		MCP: MCP{
 			Enabled:          envBool("MCP_ENABLED", true),
+			PublicURL:        env("MCP_PUBLIC_URL", ""),
 			RedirectHosts:    splitCSV(env("MCP_REDIRECT_HOSTS", "claude.ai,claude.com")),
 			AllowLoopback:    envBool("MCP_ALLOW_LOOPBACK_REDIRECT", appEnv == "local" || appEnv == "dev" || appEnv == "test"),
 			DailyDraftCap:    envInt("MCP_DAILY_DRAFT_CAP", 25),

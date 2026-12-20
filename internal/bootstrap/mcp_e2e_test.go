@@ -404,3 +404,21 @@ func lettersOnly(email string) string {
 	}
 	return b.String()
 }
+
+func TestMCPPublicURLIgnoresMalformedAppURL(t *testing.T) {
+	cfg := config.Config{}
+	cfg.App.Env = "production"
+	cfg.App.URL = "htts://tp-api.up.railway.app" // real-world typo: must never reach OAuth metadata
+	if got := bootstrap.MCPPublicURLForTest(cfg); got != "https://www.treatment-plus.com" {
+		t.Fatalf("got %q", got)
+	}
+	cfg.MCP.PublicURL = "https://api.example.com/"
+	if got := bootstrap.MCPPublicURLForTest(cfg); got != "https://api.example.com" {
+		t.Fatalf("got %q", got)
+	}
+	cfg.MCP.PublicURL = "http://insecure.example.com"
+	cfg.App.URL = "https://ok.example.com"
+	if got := bootstrap.MCPPublicURLForTest(cfg); got != "https://ok.example.com" {
+		t.Fatalf("http must be rejected in production, got %q", got)
+	}
+}
