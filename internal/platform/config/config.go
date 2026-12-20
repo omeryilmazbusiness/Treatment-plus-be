@@ -18,6 +18,7 @@ type Config struct {
 	Auth     Auth
 	Admin    Admin
 	Object   Object
+	MCP      MCP
 }
 
 type App struct {
@@ -26,6 +27,18 @@ type App struct {
 	URL       string
 	LogLevel  string
 	LogFormat string
+}
+
+// MCP configures the Claude (Model Context Protocol) connector.
+type MCP struct {
+	Enabled          bool
+	RedirectHosts    []string // https hosts allowed as OAuth redirect targets
+	AllowLoopback    bool     // http://localhost redirects (local development only)
+	DailyDraftCap    int
+	DailyFinalizeCap int
+	DailyShareCap    int
+	ToolCallsPerMin  int
+	ExtraOrigins     []string
 }
 
 type HTTP struct {
@@ -159,6 +172,16 @@ func Load() (Config, error) {
 			Email:    env("ADMIN_EMAIL", ""),
 			Password: env("ADMIN_PASSWORD", ""),
 			Name:     env("ADMIN_NAME", "Main Admin"),
+		},
+		MCP: MCP{
+			Enabled:          envBool("MCP_ENABLED", true),
+			RedirectHosts:    splitCSV(env("MCP_REDIRECT_HOSTS", "claude.ai,claude.com")),
+			AllowLoopback:    envBool("MCP_ALLOW_LOOPBACK_REDIRECT", appEnv == "local" || appEnv == "dev" || appEnv == "test"),
+			DailyDraftCap:    envInt("MCP_DAILY_DRAFT_CAP", 25),
+			DailyFinalizeCap: envInt("MCP_DAILY_FINALIZE_CAP", 15),
+			DailyShareCap:    envInt("MCP_DAILY_SHARE_CAP", 50),
+			ToolCallsPerMin:  envInt("MCP_TOOL_CALLS_PER_MIN", 60),
+			ExtraOrigins:     splitCSV(env("MCP_EXTRA_ORIGINS", "")),
 		},
 		Object: Object{
 			Endpoint:  envAny("S3_ENDPOINT", "ENDPOINT", ""),

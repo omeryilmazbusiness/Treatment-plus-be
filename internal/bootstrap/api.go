@@ -25,6 +25,7 @@ import (
 	identityapp "github.com/treatment-plus/treatment-plus-be/internal/identity/app"
 	identityhttp "github.com/treatment-plus/treatment-plus-be/internal/identity/http"
 	identitypg "github.com/treatment-plus/treatment-plus-be/internal/identity/pg"
+	mcppg "github.com/treatment-plus/treatment-plus-be/internal/mcp/pg"
 	mediaapp "github.com/treatment-plus/treatment-plus-be/internal/media/app"
 	mediahttp "github.com/treatment-plus/treatment-plus-be/internal/media/http"
 	medialocalfs "github.com/treatment-plus/treatment-plus-be/internal/media/localfs"
@@ -321,6 +322,14 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 	planSvc.WithSubscription(&planSubAdapter{svc: subSvc})
 	planSvc.WithMedia(&planMediaAdapter{svc: mediaSvc})
 
+	mcpStore := mcppg.New(pool)
+	mcpHandler := buildMCP(cfg, log, mcpStore, newMCPAuth(identityStore, authn.DefaultArgon2id()),
+		planSvc, subSvc, catalogSvc, shareSvc, clinicSvc, mcpDeps{clk: clk, jwt: tokens})
+	var mcpV1, mcpRoot httpx.RouteRegistrar
+	if mcpHandler != nil {
+		mcpV1, mcpRoot = mcpHandler, rootRegistrar{h: mcpHandler}
+	}
+
 	srv := httpx.NewServer(httpx.Options{
 		Config: cfg,
 		Log:    log,
@@ -339,7 +348,9 @@ func NewAPI(ctx context.Context, cfg config.Config, log *slog.Logger) (*API, err
 			subhttp.NewHandler(subSvc, tokens),
 			adminhttp.NewHandler(adminSvc, tokens),
 			aihttp.NewHandler(),
+			mcpV1,
 		},
+		RootRegistrars: []httpx.RouteRegistrar{mcpRoot},
 	})
 
 	return &API{Server: srv, Pool: pool, Log: log}, nil

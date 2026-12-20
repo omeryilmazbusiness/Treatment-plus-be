@@ -26,6 +26,8 @@ type Options struct {
 	Log        *slog.Logger
 	Ready      []Readiness
 	Registrars []RouteRegistrar
+	// RootRegistrars mount at the server root (OAuth discovery and MCP endpoints must not sit under /v1).
+	RootRegistrars []RouteRegistrar
 }
 
 func NewServer(opts Options) *Server {
@@ -68,6 +70,12 @@ func NewServer(opts Options) *Server {
 	r.Post("/api/auth/google", func(w http.ResponseWriter, req *http.Request) {
 		rewrite(w, req, "/v1/auth/google")
 	})
+
+	for _, reg := range opts.RootRegistrars {
+		if reg != nil {
+			reg.Register(r)
+		}
+	}
 
 	r.Route("/v1", func(v1 chi.Router) {
 		for _, reg := range opts.Registrars {
