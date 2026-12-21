@@ -108,6 +108,10 @@ func TestSharePG_LifecycleIDORAndTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Share links are only issued for locked plans; a draft cannot be accepted.
+	if _, err := planSvc.SetReady(ctxA, clinicA, planA.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	shareStore := sharepg.New(pool)
 
@@ -193,24 +197,6 @@ func TestSharePG_LifecycleIDORAndTelemetry(t *testing.T) {
 	}
 	if len(eventsB) != 0 {
 		t.Fatalf("expected 0 events for Clinic B, got %d", len(eventsB))
-	}
-
-	// 5. Patient Accepts Plan
-	err = shareStore.AcceptPlan(ctx, tokenHash, "Patient A Signature", "127.0.0.1")
-	if err != nil {
-		t.Fatalf("AcceptPlan failed: %v", err)
-	}
-
-	// Check resolved link is now accepted
-	resolvedAfterAccept, err := shareStore.ResolveToken(ctx, tokenHash)
-	if err != nil {
-		t.Fatalf("ResolveToken after accept failed: %v", err)
-	}
-	if !resolvedAfterAccept.IsAccepted() {
-		t.Fatalf("expected plan link to be accepted")
-	}
-	if resolvedAfterAccept.AcceptedSignature != "Patient A Signature" {
-		t.Fatalf("expected signature 'Patient A Signature', got %s", resolvedAfterAccept.AcceptedSignature)
 	}
 
 	// 6. Revoke Link

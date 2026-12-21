@@ -100,7 +100,7 @@ func setupShareServer(t *testing.T) (*chi.Mux, *authn.JWT, *app.Service, id.ID, 
 			Slogan:      "Premium Care",
 			Phone:       "+90 555 987 6543",
 			Doctor:      app.SharedDoctor{Name: "Dr. Sarah Jenkins", Title: "Başhekim"},
-			CTA:         app.SharedCTAConfig{WhatsAppNumber: "+905559876543", EnableAcceptance: true},
+			CTA:         app.SharedCTAConfig{WhatsAppNumber: "+905559876543"},
 			WelcomeBody: "Kliniğimize hoş geldiniz.",
 		},
 	}
@@ -190,15 +190,13 @@ func TestShareHTTP_EndToEnd(t *testing.T) {
 		t.Fatalf("POST /v1/public/plans/{token}/events status = %d, want 200", evRec.Code)
 	}
 
-	// 4. Public POST /v1/public/plans/{token}/accept
-	acceptBody := bytes.NewBufferString(`{"signature": "John Smith"}`)
-	accReq := httptest.NewRequest(http.MethodPost, "/v1/public/plans/"+createRes.Token+"/accept", acceptBody)
+	// 4. Patients cannot accept a plan from the presentation: the route is gone.
+	accReq := httptest.NewRequest(http.MethodPost, "/v1/public/plans/"+createRes.Token+"/accept", bytes.NewBufferString(`{"signature": "John Smith"}`))
 	accReq.Header.Set("Content-Type", "application/json")
 	accRec := httptest.NewRecorder()
 	r.ServeHTTP(accRec, accReq)
-
-	if accRec.Code != http.StatusOK {
-		t.Fatalf("POST /v1/public/plans/{token}/accept status = %d, want 200", accRec.Code)
+	if accRec.Code != http.StatusNotFound && accRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /v1/public/plans/{token}/accept status = %d, want 404/405", accRec.Code)
 	}
 
 	// 5. Public GET /v1/public/plans/{token}/viz
@@ -248,11 +246,8 @@ func TestShareHTTP_EndToEnd(t *testing.T) {
 	if err := json.Unmarshal(anRec.Body.Bytes(), &analytics); err != nil {
 		t.Fatal(err)
 	}
-	if !analytics.IsAccepted {
-		t.Fatal("expected analytics to report plan accepted")
-	}
-	if analytics.Signature != "John Smith" {
-		t.Fatalf("expected signature John Smith, got %s", analytics.Signature)
+	if analytics.UniqueLinks != 1 {
+		t.Fatalf("expected 1 share link in analytics, got %d", analytics.UniqueLinks)
 	}
 }
 
@@ -292,15 +287,6 @@ func TestShareHTTP_ErrorCases(t *testing.T) {
 		Token string `json:"token"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &createRes)
-
-	// 4. Accept without signature -> 422
-	emptySigReq := httptest.NewRequest(http.MethodPost, "/v1/public/plans/"+createRes.Token+"/accept", bytes.NewBufferString(`{"signature": "   "}`))
-	emptySigReq.Header.Set("Content-Type", "application/json")
-	emptySigRec := httptest.NewRecorder()
-	r.ServeHTTP(emptySigRec, emptySigReq)
-	if emptySigRec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 for empty signature, got %d", emptySigRec.Code)
-	}
 
 	// 5. Revoke link then verify access is blocked -> 403
 	links, _ := svc.ListShareLinks(context.Background(), clinicID, planID)
@@ -385,15 +371,6 @@ func TestShareHTTP_VizOnlyScopeIsolation(t *testing.T) {
 	r.ServeHTTP(pdfRec, httptest.NewRequest(http.MethodGet, "/v1/public/plans/"+createRes.Token+"/pdf", nil))
 	if pdfRec.Code != http.StatusForbidden {
 		t.Fatalf("GET /public/plans/{token}/pdf status = %d, want 403", pdfRec.Code)
-	}
-
-	// 7. Forbidden: POST /v1/public/plans/{token}/accept -> 403
-	accReq := httptest.NewRequest(http.MethodPost, "/v1/public/plans/"+createRes.Token+"/accept", bytes.NewBufferString(`{"signature":"Test"}`))
-	accReq.Header.Set("Content-Type", "application/json")
-	accRec := httptest.NewRecorder()
-	r.ServeHTTP(accRec, accReq)
-	if accRec.Code != http.StatusForbidden {
-		t.Fatalf("POST /accept status = %d, want 403", accRec.Code)
 	}
 
 	// 8. Forbidden: POST /v1/public/plans/{token}/events (opened) -> 403

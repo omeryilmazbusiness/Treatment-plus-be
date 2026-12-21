@@ -155,10 +155,12 @@ func CalculateTotals(items []Item, discounts []Discount, curr money.Currency) (T
 		discountTotal = res.Amount
 	}
 
-	grand := subtotal - discountTotal
-	if grand < 0 {
-		grand = 0
+	// A discount can never exceed what it discounts: keep subtotal - discount = grand
+	// so the PDF and the patient page never show a discount larger than the bill.
+	if discountTotal > subtotal {
+		discountTotal = subtotal
 	}
+	grand := subtotal - discountTotal
 
 	return Totals{
 		Subtotal: subtotal,

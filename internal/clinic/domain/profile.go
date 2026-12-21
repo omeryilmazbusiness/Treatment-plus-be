@@ -138,19 +138,17 @@ func (b BeforeAfterCase) Normalize() BeforeAfterCase {
 }
 
 type CTAConfig struct {
-	WhatsAppNumber   string `json:"whatsapp_number"`
-	WhatsAppMessage  string `json:"whatsapp_message"`
-	PhoneNumber      string `json:"phone_number"`
-	BookingURL       string `json:"booking_url"`
-	EnableAcceptance bool   `json:"enable_acceptance"`
+	WhatsAppNumber  string `json:"whatsapp_number"`
+	WhatsAppMessage string `json:"whatsapp_message"`
+	PhoneNumber     string `json:"phone_number"`
+	BookingURL      string `json:"booking_url"`
 }
 
 func (c CTAConfig) Normalize() CTAConfig {
 	return CTAConfig{
-		WhatsAppNumber:   strings.TrimSpace(c.WhatsAppNumber),
-		WhatsAppMessage:  strings.TrimSpace(c.WhatsAppMessage),
-		PhoneNumber:      strings.TrimSpace(c.PhoneNumber),
-		BookingURL:       strings.TrimSpace(c.BookingURL),
-		EnableAcceptance: c.EnableAcceptance,
+		WhatsAppNumber:  strings.TrimSpace(c.WhatsAppNumber),
+		WhatsAppMessage: strings.TrimSpace(c.WhatsAppMessage),
+		PhoneNumber:     strings.TrimSpace(c.PhoneNumber),
+		BookingURL:      strings.TrimSpace(c.BookingURL),
 	}
 }

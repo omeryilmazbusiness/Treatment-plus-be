@@ -280,20 +280,6 @@ func (s *Store) RecordEvent(ctx context.Context, tokenHash []byte, eventID id.ID
 	return nil
 }
 
-func (s *Store) AcceptPlan(ctx context.Context, tokenHash []byte, signature, ip string) error {
-	var ok bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT share_accept_plan($1, $2, $3)
-	`, tokenHash, signature, ip).Scan(&ok)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
-	}
-	return nil
-}
-
 func (s *Store) ListEvents(ctx context.Context, clinicID, planID id.ID) ([]domain.Event, error) {
 	var out []domain.Event
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

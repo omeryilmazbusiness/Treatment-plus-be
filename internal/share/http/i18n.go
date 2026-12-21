@@ -23,13 +23,6 @@ type shareCopy struct {
 	ReadySubtitle      string
 	DownloadPDFLabel   string
 	TotalInvestmentLbl string
-	AcceptedBtn        string
-	AcceptBtn          string
-	AlreadyAcceptedMsg string
-	SignaturePrompt    string
-	AcceptSuccessMsg   string
-	AcceptErrorMsg     string
-	NetworkErrorMsg    string
 }
 
 func resolveShareLocale(planLocale, clinicLocale string) string {
@@ -67,13 +60,6 @@ func shareCopyFor(locale string) shareCopy {
 			ReadySubtitle:      "You can digitally approve your treatment plan now or contact our clinician via WhatsApp.",
 			DownloadPDFLabel:   "Download Classic PDF Version",
 			TotalInvestmentLbl: "Total Investment",
-			AcceptedBtn:        "✓ Treatment Plan Approved",
-			AcceptBtn:          "Approve Treatment Plan",
-			AlreadyAcceptedMsg: "This plan has already been approved.",
-			SignaturePrompt:    "Please enter your full name to approve the plan:",
-			AcceptSuccessMsg:   "Your treatment plan has been approved! Our clinic will contact you shortly.",
-			AcceptErrorMsg:     "An error occurred, please try again.",
-			NetworkErrorMsg:    "Connection error.",
 		}
 	case "ru":
 		return shareCopy{
@@ -97,13 +83,6 @@ func shareCopyFor(locale string) shareCopy {
 			ReadySubtitle:      "Вы можете подтвердить план лечения онлайн прямо сейчас или связаться с врачом в WhatsApp.",
 			DownloadPDFLabel:   "Скачать PDF-версию",
 			TotalInvestmentLbl: "Итоговая стоимость",
-			AcceptedBtn:        "✓ План лечения подтверждён",
-			AcceptBtn:          "Подтвердить план лечения",
-			AlreadyAcceptedMsg: "Этот план уже был подтверждён ранее.",
-			SignaturePrompt:    "Пожалуйста, введите ваше имя и фамилию для подтверждения плана:",
-			AcceptSuccessMsg:   "Ваш план лечения успешно подтверждён! Клиника свяжется с вами в ближайшее время.",
-			AcceptErrorMsg:     "Произошла ошибка, пожалуйста, попробуйте ещё раз.",
-			NetworkErrorMsg:    "Ошибка подключения.",
 		}
 	case "ar":
 		return shareCopy{
@@ -127,13 +106,6 @@ func shareCopyFor(locale string) shareCopy {
 			ReadySubtitle:      "يمكنك الموافقة على خطة العلاج رقمياً الآن أو التواصل مع طبيبنا عبر واتساب.",
 			DownloadPDFLabel:   "تحميل نسخة PDF",
 			TotalInvestmentLbl: "إجمالي التكلفة",
-			AcceptedBtn:        "✓ تمت الموافقة على خطة العلاج",
-			AcceptBtn:          "الموافقة على خطة العلاج",
-			AlreadyAcceptedMsg: "تمت الموافقة على هذه الخطة مسبقاً.",
-			SignaturePrompt:    "يرجى إدخال اسمك الكامل للموافقة على الخطة:",
-			AcceptSuccessMsg:   "تمت الموافقة على خطة العلاج بنجاح! ستتواصل معك العيادة قريباً.",
-			AcceptErrorMsg:     "حدث خطأ، يرجى المحاولة مرة أخرى.",
-			NetworkErrorMsg:    "خطأ في الاتصال.",
 		}
 	default:
 		return shareCopy{
@@ -157,13 +129,6 @@ func shareCopyFor(locale string) shareCopy {
 			ReadySubtitle:      "Tedavi planınızı hemen dijital olarak onaylayabilir veya hekimimizle WhatsApp üzerinden iletişime geçebilirsiniz.",
 			DownloadPDFLabel:   "Klasik PDF Versiyonunu İndir",
 			TotalInvestmentLbl: "Toplam Yatırım",
-			AcceptedBtn:        "✓ Tedavi Planı Onaylandı",
-			AcceptBtn:          "Tedavi Planını Onayla",
-			AlreadyAcceptedMsg: "Bu plan zaten daha önce onaylanmıştır.",
-			SignaturePrompt:    "Lütfen planı onaylamak için Adınızı ve Soyadınızı giriniz:",
-			AcceptSuccessMsg:   "Tedavi planınız başarıyla onaylandı! Kliniğimiz en kısa sürede sizinle iletişime geçecektir.",
-			AcceptErrorMsg:     "Bir hata oluştu, lütfen tekrar deneyiniz.",
-			NetworkErrorMsg:    "Bağlantı hatası.",
 		}
 	}
 }

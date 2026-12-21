@@ -70,7 +70,7 @@ func TestService_ShareFlow(t *testing.T) {
 			Slogan: "The modern treatment plan",
 			Phone:  "+90 555 123 4567",
 			Doctor: app.SharedDoctor{Name: "Dr. Sarah", Title: "Chief Dentist"},
-			CTA:    app.SharedCTAConfig{WhatsAppNumber: "+905551234567", EnableAcceptance: true},
+			CTA:    app.SharedCTAConfig{WhatsAppNumber: "+905551234567"},
 		},
 	}
 	viz := &fakeVizReader{}
@@ -120,25 +120,13 @@ func TestService_ShareFlow(t *testing.T) {
 		t.Fatalf("record event: %v", err)
 	}
 
-	// 5. Patient accepts plan
-	err = svc.AcceptPlan(ctx, res.Token, "Jane Doe", "127.0.0.1")
-	if err != nil {
-		t.Fatalf("accept plan: %v", err)
-	}
-
 	// 6. Check analytics
 	analytics, err := svc.GetAnalytics(ctx, clinicID, planID)
 	if err != nil {
 		t.Fatalf("get analytics: %v", err)
 	}
-	if !analytics.IsAccepted {
-		t.Fatal("plan should be marked as accepted")
-	}
-	if analytics.Signature != "Jane Doe" {
-		t.Fatalf("expected signature Jane Doe, got %s", analytics.Signature)
-	}
-	if analytics.EventsCount < 2 {
-		t.Fatalf("expected at least 2 events (opened + accepted), got %d", analytics.EventsCount)
+	if analytics.EventsCount != 1 {
+		t.Fatalf("expected 1 event (opened), got %d", analytics.EventsCount)
 	}
 
 	// 7. Revoke Link
@@ -197,11 +185,6 @@ func TestService_VizOnlyScopeRestriction(t *testing.T) {
 	// Public PDF download MUST be forbidden
 	if _, err := svc.GetPDFForToken(ctx, res.Token); err == nil {
 		t.Fatalf("expected GetPDFForToken to be forbidden for viz_only token")
-	}
-
-	// Plan acceptance MUST be forbidden
-	if err := svc.AcceptPlan(ctx, res.Token, "Ali", "127.0.0.1"); err == nil {
-		t.Fatalf("expected AcceptPlan to be forbidden for viz_only token")
 	}
 
 	// Non-viz telemetry MUST be forbidden

@@ -635,7 +635,6 @@ func (a *shareClinicAdapter) GetClinicBrand(ctx context.Context, clinicID id.ID)
 			WhatsAppMessage:  st.CTA.WhatsAppMessage,
 			PhoneNumber:      st.CTA.PhoneNumber,
 			BookingURL:       st.CTA.BookingURL,
-			EnableAcceptance: st.CTA.EnableAcceptance,
 		},
 	}, nil
 }

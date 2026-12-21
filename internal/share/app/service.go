@@ -168,9 +168,6 @@ type UltimatePlanDTO struct {
 	Clinic      SharedClinicData        `json:"clinic"`
 	Viz         *SharedVizPlaylist      `json:"viz,omitempty"`
 	BeforeAfter []SharedBeforeAfterCase `json:"before_after"`
-	Accepted    bool                    `json:"accepted"`
-	AcceptedAt  *time.Time              `json:"accepted_at,omitempty"`
-	Signature   string                  `json:"signature,omitempty"`
 	ExpiresAt   time.Time               `json:"expires_at"`
 }
 
@@ -259,9 +256,6 @@ func (s *Service) GetUltimatePlan(ctx context.Context, rawToken string) (Ultimat
 		Clinic:      clinicData,
 		Viz:         vizPlaylist,
 		BeforeAfter: selectedCases,
-		Accepted:    link.IsAccepted(),
-		AcceptedAt:  link.AcceptedAt,
-		Signature:   link.AcceptedSignature,
 		ExpiresAt:   link.ExpiresAt,
 	}, nil
 }
@@ -276,32 +270,6 @@ func (s *Service) RecordEvent(ctx context.Context, rawToken string, kind domain.
 	}
 	hash := domain.HashToken(rawToken)
 	return s.store.RecordEvent(ctx, hash, id.New(), kind, metadata)
-}
-
-func (s *Service) AcceptPlan(ctx context.Context, rawToken, signature, ip string) error {
-	rawToken = strings.TrimSpace(rawToken)
-	if rawToken == "" {
-		return errx.New("invalid_token", "token is required", errx.ErrInvalid)
-	}
-	signature = strings.TrimSpace(signature)
-	if signature == "" {
-		return errx.New("signature_required", "patient signature or name is required", errx.ErrInvalid)
-	}
-	if len(signature) > 200 {
-		return errx.New("signature_too_long", "patient signature must be at most 200 characters", errx.ErrInvalid)
-	}
-	hash := domain.HashToken(rawToken)
-	if s.clinics != nil {
-		link, err := s.store.ResolveToken(ctx, hash)
-		if err != nil {
-			return err
-		}
-		clinicCtx := ctxkey.WithClinicID(ctx, link.ClinicID.String())
-		if clinic, err := s.clinics.GetClinicBrand(clinicCtx, link.ClinicID); err == nil && !clinic.CTA.EnableAcceptance {
-			return errx.New("acceptance_disabled", "digital plan acceptance is disabled by this clinic", errx.ErrForbidden)
-		}
-	}
-	return s.store.AcceptPlan(ctx, hash, signature, ip)
 }
 
 // VerifyTokenForClinic checks whether rawToken is a valid, active share link belonging to clinicID.
@@ -360,9 +328,6 @@ func (s *Service) GetPDFForToken(ctx context.Context, rawToken string) ([]byte, 
 type AnalyticsSummaryDTO struct {
 	TotalViews   int            `json:"total_views"`
 	UniqueLinks  int            `json:"unique_links"`
-	IsAccepted   bool           `json:"is_accepted"`
-	AcceptedAt   *time.Time     `json:"accepted_at,omitempty"`
-	Signature    string         `json:"signature,omitempty"`
 	LastViewedAt *time.Time     `json:"last_viewed_at,omitempty"`
 	EventsCount  int            `json:"events_count"`
 	EventsByKind map[string]int `json:"events_by_kind"`
@@ -393,11 +358,6 @@ func (s *Service) GetAnalytics(ctx context.Context, clinicID, planID id.ID) (Ana
 
 	for _, l := range links {
 		summary.TotalViews += l.ViewsCount
-		if l.AcceptedAt != nil {
-			summary.IsAccepted = true
-			summary.AcceptedAt = l.AcceptedAt
-			summary.Signature = l.AcceptedSignature
-		}
 		if l.LastViewedAt != nil {
 			if summary.LastViewedAt == nil || l.LastViewedAt.After(*summary.LastViewedAt) {
 				summary.LastViewedAt = l.LastViewedAt

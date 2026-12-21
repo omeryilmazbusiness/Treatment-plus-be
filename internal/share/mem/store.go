@@ -134,41 +134,6 @@ func (s *Store) RecordEvent(ctx context.Context, tokenHash []byte, eventID id.ID
 	return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
 }
 
-func (s *Store) AcceptPlan(ctx context.Context, tokenHash []byte, signature, ip string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for k, l := range s.links {
-		if bytes.Equal(l.TokenHash, tokenHash) {
-			now := time.Now().UTC()
-			if l.IsRevoked() || l.IsExpired(now) {
-				return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
-			}
-			if !l.AllowsFullPlan() {
-				return errx.New("scope_forbidden", "this link only grants access to the 3D simulation", errx.ErrForbidden)
-			}
-			if l.IsAccepted() {
-				return errx.New("already_accepted", "plan has already been accepted", errx.ErrConflict)
-			}
-			l.AcceptedAt = &now
-			l.AcceptedSignature = signature
-			l.AcceptedIP = ip
-			l.UpdatedAt = now
-			s.links[k] = l
-
-			s.events = append(s.events, domain.Event{
-				ID:        id.New(),
-				ClinicID:  l.ClinicID,
-				LinkID:    l.ID,
-				Kind:      domain.EventAccepted,
-				Metadata:  map[string]any{"signature": signature, "ip": ip},
-				CreatedAt: now,
-			})
-			return nil
-		}
-	}
-	return errx.New("invalid_token", "share link not found or inactive", errx.ErrNotFound)
-}
-
 func (s *Store) ListEvents(ctx context.Context, clinicID, planID id.ID) ([]domain.Event, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
