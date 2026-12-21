@@ -411,12 +411,6 @@ paths:
       responses:
         "200":
           description: OK
-  /public/plans/{token}/accept:
-    post:
-      summary: Digitally accept treatment plan with patient signature
-      responses:
-        "200":
-          description: Accepted
   /public/plans/{token}/viz:
     get:
       summary: Retrieve 3D procedural animation playlist for shared plan

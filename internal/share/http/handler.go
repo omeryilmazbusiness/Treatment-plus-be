@@ -32,7 +32,6 @@ func (h *Handler) Register(r chi.Router) {
 	// Public unauthenticated routes
 	r.Get("/public/plans/{token}", h.getPublicPlan)
 	r.Post("/public/plans/{token}/events", h.recordPublicEvent)
-	r.Post("/public/plans/{token}/accept", h.acceptPublicPlan)
 	r.Get("/public/plans/{token}/viz", h.getPublicViz)
 	r.Get("/public/plans/{token}/pdf", h.downloadPublicPDF)
 	r.Get("/p/{token}", h.renderPublicHTML)
@@ -198,30 +197,6 @@ func (h *Handler) recordPublicEvent(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-type acceptPlanRequest struct {
-	Signature string `json:"signature"`
-}
-
-func (h *Handler) acceptPublicPlan(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	var req acceptPlanRequest
-	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-
-	ip := clientIP(r)
-	if err := h.svc.AcceptPlan(r.Context(), token, req.Signature, ip); err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":      "accepted",
-		"accepted_at": time.Now().UTC(),
-	})
-}
-
 func (h *Handler) getPublicViz(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	playlist, err := h.svc.GetVizForToken(r.Context(), token)
@@ -296,13 +271,6 @@ func clientIP(r *http.Request) string {
 func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 	dataJSON, _ := json.Marshal(p)
 	cp := shareCopyFor(resolveShareLocale(p.Plan.Locale, p.Clinic.Locale))
-	jsCopyJSON, _ := json.Marshal(map[string]string{
-		"alreadyAccepted": cp.AlreadyAcceptedMsg,
-		"signaturePrompt": cp.SignaturePrompt,
-		"acceptSuccess":   cp.AcceptSuccessMsg,
-		"acceptError":     cp.AcceptErrorMsg,
-		"networkError":    cp.NetworkErrorMsg,
-	})
 	html := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="%s" dir="%s" class="scroll-smooth">
 <head>
@@ -399,14 +367,13 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
             %s
         </section>
 
-        <!-- Action / Acceptance -->
+        <!-- Action -->
         <section class="glass-card rounded-[2rem] p-6 text-center space-y-4 border border-cyan-500/30">
             <h3 class="text-xl font-bold text-white">%s</h3>
             <p class="text-xs text-gray-300 leading-relaxed">
                 %s
             </p>
             <div class="space-y-2 pt-2">
-                %s
                 <a href="/v1/public/plans/%s/pdf" download class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 transition">
                     <i data-lucide="file-down" class="w-4 h-4 text-cyan-400"></i> %s
                 </a>
@@ -427,7 +394,6 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 
     <script>
         const PLAN_DATA = %s;
-        const COPY = %s;
         lucide.createIcons();
 
         // Send telemetry: opened
@@ -437,29 +403,6 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
             body: JSON.stringify({ kind: 'opened', metadata: { width: window.innerWidth } })
         }).catch(() => {});
 
-        async function acceptPlan() {
-            if (PLAN_DATA.accepted) {
-                alert(COPY.alreadyAccepted);
-                return;
-            }
-            const name = prompt(COPY.signaturePrompt, (PLAN_DATA.plan && PLAN_DATA.plan.patient_name) || '');
-            if (!name) return;
-            try {
-                const res = await fetch('/v1/public/plans/' + PLAN_DATA.token + '/accept', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ signature: name })
-                });
-                if (res.ok) {
-                    alert(COPY.acceptSuccess);
-                    location.reload();
-                } else {
-                    alert(COPY.acceptError);
-                }
-            } catch (e) {
-                alert(COPY.networkError);
-            }
-        }
     </script>
 </body>
 </html>`,
@@ -478,11 +421,10 @@ func renderUltimateHTML(w http.ResponseWriter, p app.UltimatePlanDTO) error {
 		escape(cp.DoctorHeading), escape(p.Clinic.Doctor.Name), escape(p.Clinic.Doctor.Title),
 		renderDoctorBio(p.Clinic.Doctor.Bio),
 		escape(cp.ReadyHeading), escape(cp.ReadySubtitle),
-		renderAcceptanceButton(p.Clinic.CTA.EnableAcceptance, p.Accepted, cp), escape(p.Token), escape(cp.DownloadPDFLabel),
+		escape(p.Token), escape(cp.DownloadPDFLabel),
 		escape(cp.TotalInvestmentLbl), formatMoney(p.Plan.TotalsGrand, p.Plan.Currency),
 		whatsAppFooter(p.Clinic.CTA.WhatsAppNumber),
 		string(dataJSON),
-		string(jsCopyJSON),
 	)
 	_, err := w.Write([]byte(html))
 	return err
@@ -539,13 +481,6 @@ func renderDoctorBio(bio string) string {
 		return ""
 	}
 	return fmt.Sprintf(`<p class="text-xs text-gray-300 font-light leading-relaxed">%s</p>`, escape(bio))
-}
-
-func renderAcceptanceButton(enabled, accepted bool, cp shareCopy) string {
-	if !enabled {
-		return ""
-	}
-	return fmt.Sprintf(`<button onclick="acceptPlan()" id="acceptBtn" class="w-full py-3.5 px-6 rounded-xl gradient-brand text-white font-bold text-sm shadow-lg shadow-cyan-500/25 hover:opacity-90 active:scale-[0.98] transition">%s</button>`, acceptanceBtnText(accepted, cp))
 }
 
 func renderItemRowHTML(item app.SharedItem, curr string, cp shareCopy) string {
@@ -642,11 +577,4 @@ func whatsAppFooter(num string) string {
 		return ""
 	}
 	return fmt.Sprintf(`<a href="https://wa.me/%s" target="_blank" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"><i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp</a>`, clean)
-}
-
-func acceptanceBtnText(accepted bool, cp shareCopy) string {
-	if accepted {
-		return cp.AcceptedBtn
-	}
-	return cp.AcceptBtn
 }

@@ -1,6 +1,4 @@
--- A patient may only accept a plan the clinic has locked. While the clinic has
--- reopened a plan to edit it (status 'draft'), its share link still opens but
--- cannot be accepted: the content is unfinished and was never snapshotted.
+-- Restore the 000026 version of share_accept_plan.
 
 CREATE OR REPLACE FUNCTION share_accept_plan(
     p_token_hash bytea,
@@ -36,7 +34,7 @@ BEGIN
     WHERE id = v_plan_id
     FOR UPDATE;
 
-    IF NOT FOUND OR v_plan_status IN ('draft', 'accepted', 'expired') THEN
+    IF NOT FOUND OR v_plan_status IN ('accepted', 'expired') THEN
         RETURN false;
     END IF;
 

@@ -153,7 +153,6 @@ func LocalizePlan(p SubscriptionPlan, locale string) SubscriptionPlan {
 				"Kişiselleştirilmiş Video ve Karşılama Mektubu",
 				"Öncesi ve Sonrası İnteraktif Karşılaştırma",
 				"Gerçek Zamanlı Hasta Etkileşim Takibi",
-				"Tek Tıkla Dijital Onay ve İmza",
 				"Doğrudan WhatsApp ve Arama Merkezi",
 				"Aylık ek kredi paketleri",
 			}
@@ -168,7 +167,6 @@ func LocalizePlan(p SubscriptionPlan, locale string) SubscriptionPlan {
 				"Personalized Video & Welcome Letter",
 				"Before & After Interactive Slider",
 				"Real-Time Patient Engagement Telemetry",
-				"One-Click Digital Acceptance & Signature",
 				"Direct WhatsApp & Call Hub",
 				"Extra PDF packs available monthly",
 			}
@@ -183,7 +181,6 @@ func LocalizePlan(p SubscriptionPlan, locale string) SubscriptionPlan {
 				"Персональное видео и приветственное письмо",
 				"Интерактивный слайдер «До и После»",
 				"Аналитика просмотров пациента в реальном времени",
-				"Цифровое подтверждение и подпись в один клик",
 				"Прямая связь через WhatsApp и звонок",
 				"Доступны дополнительные пакеты кредитов",
 			}
@@ -198,7 +195,6 @@ func LocalizePlan(p SubscriptionPlan, locale string) SubscriptionPlan {
 				"فيديو مخصص ورسالة ترحيب",
 				"مقارنة تفاعلية قبل وبعد العلاج",
 				"تحليلات تفاعل المريض في الوقت الفعلي",
-				"موافقة وتوقيع رقمي بنقرة واحدة",
 				"تواصل مباشر عبر واتساب والمكالمات",
 				"باقات رصيد إضافية متاحة شهرياً",
 			}

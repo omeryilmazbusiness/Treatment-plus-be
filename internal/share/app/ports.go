@@ -17,7 +17,6 @@ type ShareStore interface {
 	// Public unauthenticated methods (executed via SECURITY DEFINER functions)
 	ResolveToken(ctx context.Context, tokenHash []byte) (domain.Link, error)
 	RecordEvent(ctx context.Context, tokenHash []byte, eventID id.ID, kind domain.EventKind, metadata map[string]any) error
-	AcceptPlan(ctx context.Context, tokenHash []byte, signature, ip string) error
 	ListEvents(ctx context.Context, clinicID, planID id.ID) ([]domain.Event, error)
 }
 
@@ -142,47 +141,46 @@ type SharedBeforeAfterCase struct {
 }
 
 type SharedCTAConfig struct {
-	WhatsAppNumber   string `json:"whatsapp_number"`
-	WhatsAppMessage  string `json:"whatsapp_message"`
-	PhoneNumber      string `json:"phone_number"`
-	BookingURL       string `json:"booking_url"`
-	EnableAcceptance bool   `json:"enable_acceptance"`
+	WhatsAppNumber  string `json:"whatsapp_number"`
+	WhatsAppMessage string `json:"whatsapp_message"`
+	PhoneNumber     string `json:"phone_number"`
+	BookingURL      string `json:"booking_url"`
 }
 
 type SharedClinicData struct {
-	Name        string                  `json:"name"`
-	Slogan      string                  `json:"slogan"`
-	Phone       string                  `json:"phone"`
-	Email       string                  `json:"email"`
-	Website     string                  `json:"website"`
-	Address     string                  `json:"address"`
-	Hours       string                  `json:"hours"`
-	Palette     string                  `json:"palette,omitempty"`
-	Locale      string                  `json:"locale,omitempty"`
-	Currency    string                  `json:"currency,omitempty"`
-	TemplateID  string                  `json:"template_id,omitempty"`
-	ShowMotifs  bool                    `json:"show_motifs,omitempty"`
-	LogoKey     string                  `json:"logo_key"`
-	CoverKey    string                  `json:"cover_key"`
-	MapURL      string                  `json:"map_url"`
-	Intro       string                  `json:"intro"`
-	Legal       string                  `json:"legal"`
+	Name           string                  `json:"name"`
+	Slogan         string                  `json:"slogan"`
+	Phone          string                  `json:"phone"`
+	Email          string                  `json:"email"`
+	Website        string                  `json:"website"`
+	Address        string                  `json:"address"`
+	Hours          string                  `json:"hours"`
+	Palette        string                  `json:"palette,omitempty"`
+	Locale         string                  `json:"locale,omitempty"`
+	Currency       string                  `json:"currency,omitempty"`
+	TemplateID     string                  `json:"template_id,omitempty"`
+	ShowMotifs     bool                    `json:"show_motifs,omitempty"`
+	LogoKey        string                  `json:"logo_key"`
+	CoverKey       string                  `json:"cover_key"`
+	MapURL         string                  `json:"map_url"`
+	Intro          string                  `json:"intro"`
+	Legal          string                  `json:"legal"`
 	AboutText      string                  `json:"about_text"`
 	AboutKey       string                  `json:"about_key"`
 	CoordinatorKey string                  `json:"coordinator_key"`
 	SmileResultKey string                  `json:"smile_result_key"`
 	WelcomeBody    string                  `json:"welcome_body"`
-	SignerName  string                  `json:"signer_name"`
-	SignerTitle string                  `json:"signer_title"`
-	Highlights  []SharedStat            `json:"highlights"`
-	Doctor      SharedDoctor            `json:"doctor"`
-	Lab         SharedLab               `json:"lab"`
-	Awards      SharedAwards            `json:"awards"`
-	Hotel       SharedHotel             `json:"hotel"`
-	Team        []SharedDoctor          `json:"team"`
-	Reviews     []SharedReview          `json:"reviews"`
-	BeforeAfter []SharedBeforeAfterCase `json:"before_after"`
-	CTA         SharedCTAConfig         `json:"cta"`
+	SignerName     string                  `json:"signer_name"`
+	SignerTitle    string                  `json:"signer_title"`
+	Highlights     []SharedStat            `json:"highlights"`
+	Doctor         SharedDoctor            `json:"doctor"`
+	Lab            SharedLab               `json:"lab"`
+	Awards         SharedAwards            `json:"awards"`
+	Hotel          SharedHotel             `json:"hotel"`
+	Team           []SharedDoctor          `json:"team"`
+	Reviews        []SharedReview          `json:"reviews"`
+	BeforeAfter    []SharedBeforeAfterCase `json:"before_after"`
+	CTA            SharedCTAConfig         `json:"cta"`
 }
 
 type SharedVizClip struct {
