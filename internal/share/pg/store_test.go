@@ -108,6 +108,10 @@ func TestSharePG_LifecycleIDORAndTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Share links are only issued for locked plans; a draft cannot be accepted.
+	if _, err := planSvc.SetReady(ctxA, clinicA, planA.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	shareStore := sharepg.New(pool)
 

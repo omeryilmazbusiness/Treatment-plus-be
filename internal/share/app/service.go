@@ -291,14 +291,24 @@ func (s *Service) AcceptPlan(ctx context.Context, rawToken, signature, ip string
 		return errx.New("signature_too_long", "patient signature must be at most 200 characters", errx.ErrInvalid)
 	}
 	hash := domain.HashToken(rawToken)
-	if s.clinics != nil {
+	if s.clinics != nil || s.plans != nil {
 		link, err := s.store.ResolveToken(ctx, hash)
 		if err != nil {
 			return err
 		}
 		clinicCtx := ctxkey.WithClinicID(ctx, link.ClinicID.String())
-		if clinic, err := s.clinics.GetClinicBrand(clinicCtx, link.ClinicID); err == nil && !clinic.CTA.EnableAcceptance {
-			return errx.New("acceptance_disabled", "digital plan acceptance is disabled by this clinic", errx.ErrForbidden)
+		if s.clinics != nil {
+			if clinic, err := s.clinics.GetClinicBrand(clinicCtx, link.ClinicID); err == nil && !clinic.CTA.EnableAcceptance {
+				return errx.New("acceptance_disabled", "digital plan acceptance is disabled by this clinic", errx.ErrForbidden)
+			}
+		}
+		// The clinic reopened the plan to edit it: its content is not final, so it
+		// cannot be accepted until it is locked again. The DB function enforces
+		// the same rule; this gives the patient a clear message.
+		if s.plans != nil {
+			if plan, err := s.plans.GetPlanForShare(clinicCtx, link.ClinicID, link.PlanID); err == nil && plan.Status == "draft" {
+				return errx.New("plan_being_updated", "the clinic is updating this plan; please try again later", errx.ErrConflict)
+			}
 		}
 	}
 	return s.store.AcceptPlan(ctx, hash, signature, ip)

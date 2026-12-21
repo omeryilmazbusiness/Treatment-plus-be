@@ -115,12 +115,15 @@ func (s *Service) CreatePatient(ctx context.Context, wsID id.ID, name, contact, 
 	if wsID.IsZero() {
 		return domain.Patient{}, errx.New("invalid_workspace_id", "workspace id is required", errx.ErrInvalid)
 	}
+	now := time.Now().UTC()
 	p := domain.Patient{
 		ID:          id.New(),
 		WorkspaceID: wsID,
 		Name:        strings.TrimSpace(name),
 		Contact:     strings.TrimSpace(contact),
 		Country:     strings.TrimSpace(country),
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 	if err := p.Validate(); err != nil {
 		return domain.Patient{}, err
@@ -183,6 +186,7 @@ func (s *Service) UpdatePatient(ctx context.Context, wsID id.ID, patID id.ID, na
 	if err := s.patientStore.SavePatient(ctx, current, encrypted); err != nil {
 		return domain.Patient{}, err
 	}
+	current.UpdatedAt = time.Now().UTC()
 	s.logger().InfoContext(ctx, "patient updated", "workspace_id", wsID, "patient_id", current.ID)
 	return current, nil
 }

@@ -91,6 +91,9 @@ func TestCalculateTotals_DiscountExceedsSubtotal(t *testing.T) {
 	if totals.Grand != 0 {
 		t.Errorf("expected grand total not to go below 0, got %d", totals.Grand)
 	}
+	if totals.Discount != totals.Subtotal {
+		t.Errorf("discount %d must be capped at subtotal %d", totals.Discount, totals.Subtotal)
+	}
 }
 
 func TestItem_LineTotal(t *testing.T) {
